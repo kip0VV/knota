@@ -162,7 +162,7 @@ final class NoteCalendarEditor: NSWindowController {
     catch { errorLabel.stringValue = error.localizedDescription }
   }
   @objc func remove() {
-    let alert = NSAlert()
+    let alert = makeKnotaAlert()
     alert.messageText = "Удалить событие из календаря?"
     alert.informativeText = "Заметка останется в knota."
     alert.addButton(withTitle: "Удалить событие")

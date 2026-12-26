@@ -45,6 +45,21 @@ func spin(_ t:Double=0.18){RunLoop.current.run(until:Date().addingTimeInterval(t
   let ok=predicate();check(ok,label);return ok
 }
 func descendants(_ v:NSView)->[NSView]{[v]+v.subviews.flatMap(descendants)}
+// Regression for the sampled hosted-Intel deadlock: the real NSAlert view
+// must draw an explicit bundled bitmap, not an NSISIconImageRep (XPC-backed).
+if !restartSeed && !restartCheck {
+  MainActor.assumeIsolated {
+  let alert=makeKnotaAlert()
+  alert.messageText="Проверка подтверждения"
+  alert.addButton(withTitle:"Отмена")
+  alert.layout()
+  check(alert.icon?.representations.isEmpty==false && alert.icon?.representations.allSatisfy{$0 is NSBitmapImageRep}==true,
+    "Native alert uses bundled bitmap representations, no IconServices")
+  let images=descendants(alert.window.contentView!).compactMap{$0 as? NSImageView}.compactMap(\.image)
+  check(images.contains(where:{$0 === alert.icon}) && images.allSatisfy{$0.representations.allSatisfy{$0 is NSBitmapImageRep}},
+    "Actual native alert content draws the supplied bitmap with no lazy system icon")
+  }
+}
 func surfaces(_ w:NSWindow)->[NSView]{
   (w.contentView.map(descendants) ?? []) + (w.styleMask.contains(.titled) ? w.titlebarAccessoryViewControllers.flatMap{descendants($0.view)} : [])
 }

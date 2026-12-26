@@ -591,7 +591,7 @@ final class DateBoardCardView: NSView {
     if let menu { ModernDropdown.present(menu: menu, anchor: sender) }
   }
   @objc private func chooseFont() {
-    let alert = NSAlert(); alert.messageText = "Размер текста карточки"; alert.informativeText = "От 10 до 48 пт. Размер карточки не изменится."
+    let alert = makeKnotaAlert(); alert.messageText = "Размер текста карточки"; alert.informativeText = "От 10 до 48 пт. Размер карточки не изменится."
     let input = NSTextField(string: String(Int(card.textSize))); input.frame = NSRect(x: 0, y: 0, width: 160, height: 26)
     alert.accessoryView = input; alert.addButton(withTitle: "Применить"); alert.addButton(withTitle: "Отмена")
     guard let window = window else { return }

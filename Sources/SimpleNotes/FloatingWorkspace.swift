@@ -1908,9 +1908,9 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     if let data = try? JSONEncoder().encode(namedLayouts) { app.defaults.set(data, forKey: "namedWorkspaceLayouts") }
     rebuildLayoutMenu(selected: selected)
   }
-  @objc private func saveNamedLayout() {
+  @MainActor @objc private func saveNamedLayout() {
     guard !app.quickMode else { return }
-    let alert = NSAlert()
+    let alert = makeKnotaAlert()
     alert.messageText = "Сохранить раскладку"
     alert.informativeText = "Сохраняются расположение, видимость и группы панелей."
     alert.addButton(withTitle: "Сохранить"); alert.addButton(withTitle: "Отмена")
@@ -1921,7 +1921,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !name.isEmpty else { return }
     if namedLayouts.contains(where: { $0.name == name }) {
-      let overwrite = NSAlert()
+      let overwrite = makeKnotaAlert()
       overwrite.messageText = "Заменить раскладку «\(name)»?"
       overwrite.addButton(withTitle: "Заменить"); overwrite.addButton(withTitle: "Отмена")
       guard overwrite.runModal() == .alertFirstButtonReturn else { return }

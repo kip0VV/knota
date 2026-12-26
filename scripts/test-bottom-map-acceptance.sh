@@ -16,7 +16,7 @@ cat > "$test_app/Contents/Info.plist" <<'PLIST'
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>
 PLIST
-cp "$project_root"/Resources/*.js "$project_root"/Resources/*.css "$test_app/Contents/Resources/"
+cp "$project_root"/Resources/*.js "$project_root"/Resources/*.css "$project_root"/Resources/AppIcon.icns "$test_app/Contents/Resources/"
 source_files=()
 while IFS= read -r -d '' source_file; do source_files+=("$source_file"); done < <(find "$project_root/Sources" -name '*.swift' ! -name main.swift -print0)
 echo "QA output: $qa"

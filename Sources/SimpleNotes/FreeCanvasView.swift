@@ -603,7 +603,7 @@ final class FreeCanvasView: NSView {
     tablePopover?.close()
     if let id, surface.selectedTable?.id == id,
        surface.selectedTable?.table?.wouldDiscard(rows: rows, columns: columns) == true {
-      let alert = NSAlert()
+      let alert = makeKnotaAlert()
       alert.messageText = "Удалить заполненные ячейки?"
       alert.informativeText = "Уменьшение таблицы удалит содержимое части ячеек. Действие можно отменить."
       alert.addButton(withTitle: "Отмена")

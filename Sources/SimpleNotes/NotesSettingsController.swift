@@ -664,7 +664,7 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     let inputs = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 59))
     inputs.addSubview(field)
     inputs.addSubview(mouseRecorder)
-    let alert = NSAlert()
+    let alert = makeKnotaAlert()
     alert.messageText = "Сочетание для инструмента «" + action.title + "»"
     alert.accessoryView = inputs
     alert.addButton(withTitle: "Назначить")

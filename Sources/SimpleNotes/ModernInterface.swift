@@ -1,6 +1,40 @@
 import Cocoa
 import SwiftUI
 
+/// Use the bundled bitmap in native alerts instead of the default lazy
+/// IconServices representation. On macOS, that XPC service can block a
+/// modal window while its first frame is drawn, including on hosted runners.
+/// The message, button actions, keyboard behavior and NSAlert itself stay native.
+@MainActor private enum NativeAlertIcon {
+  static let image: NSImage = {
+    if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+       let bitmap = NSImage(contentsOf: url), !bitmap.representations.isEmpty {
+      return bitmap
+    }
+    // Minimal explicit fallback for stripped-down native QA bundles. Avoid
+    // NSWorkspace/icon(forFile:) and named app icons which re-enter IconServices.
+    return NSImage(size: NSSize(width: 64, height: 64), flipped: false) { rect in
+      NSColor.controlAccentColor.setFill()
+      NSBezierPath(roundedRect: rect.insetBy(dx: 4, dy: 4), xRadius: 12, yRadius: 12).fill()
+      NSColor.white.setStroke()
+      let sheet = NSBezierPath(roundedRect: rect.insetBy(dx: 18, dy: 14), xRadius: 3, yRadius: 3)
+      sheet.lineWidth = 2
+      sheet.stroke()
+      let lines = NSBezierPath()
+      for y in [24.0, 32.0, 40.0] { lines.move(to: NSPoint(x: 25, y: y)); lines.line(to: NSPoint(x: 39, y: y)) }
+      lines.lineWidth = 2
+      lines.stroke()
+      return true
+    }
+  }()
+}
+
+@MainActor func makeKnotaAlert() -> NSAlert {
+  let alert = NSAlert()
+  alert.icon = NativeAlertIcon.image
+  return alert
+}
+
 /// knota chrome uses logical macOS points. See docs/design-system.md.
 /// Do not apply these to document coordinates, saved layout geometry, or the
 /// system's own controls. Optical corrections may use half a grid step.

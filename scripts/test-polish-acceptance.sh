@@ -17,7 +17,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>
 PLIST
-cp "$project_root"/Resources/*.js "$project_root"/Resources/*.css "$app/Contents/Resources/"
+cp "$project_root"/Resources/*.js "$project_root"/Resources/*.css "$project_root"/Resources/AppIcon.icns "$app/Contents/Resources/"
 files=(); while IFS= read -r -d '' f; do files+=("$f"); done < <(find "$project_root/Sources" -name '*.swift' ! -name main.swift -print0)
 echo "QA output: $qa"
 xcrun swiftc -whole-module-optimization -num-threads 3 -swift-version 5 "${files[@]}" "$project_root/Tests/PolishAcceptance/main.swift" -framework Cocoa -framework WebKit -framework QuartzCore -framework Carbon -framework UserNotifications -framework CoreML -framework EventKit -o "$app/Contents/MacOS/KnotaPolishAcceptance" 2>&1 | tee "$qa/build.log"

@@ -1031,7 +1031,7 @@ final class ConnectionsMapController: NSWindowController, NSWindowDelegate {
   }
   func askNewMapName() -> String? { askName(title: "Новая карта") }
   private func askName(title: String, value: String = "", placeholder: String = "Название карты") -> String? {
-    let alert=NSAlert(); alert.messageText=title
+    let alert=makeKnotaAlert(); alert.messageText=title
     let field=NSTextField(frame:NSRect(x:0,y:0,width:260,height:24)); field.stringValue=value; field.placeholderString=placeholder
     alert.accessoryView=field; alert.addButton(withTitle:"Сохранить"); alert.addButton(withTitle:"Отмена")
     guard alert.runModal() == .alertFirstButtonReturn else { return nil }
@@ -1045,7 +1045,7 @@ final class ConnectionsMapController: NSWindowController, NSWindowDelegate {
   }
   @objc private func promptRemoveMap() {
     guard let session, canvas.flushViewport() else { return }
-    let alert=NSAlert(); alert.messageText="Удалить карту «\(session.record.name)»?"
+    let alert=makeKnotaAlert(); alert.messageText="Удалить карту «\(session.record.name)»?"
     alert.informativeText="Заметки и их Markdown-ссылки останутся без изменений."
     alert.addButton(withTitle:"Удалить карту"); alert.addButton(withTitle:"Отмена")
     guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -1355,7 +1355,7 @@ final class BottomConnectionsMapView: NSView {
   }
   @objc private func showCardSearch(_ sender:NSButton){present(ConnectionsChoicePopup(choices:canvas.cardChoices(),prompt:"Поиск на карте",empty:"Нет подходящих карточек",onChoose:{[weak self] option in guard let self,let id=UUID(uuidString:option.key) else{return};self.canvas.selectCard(id);self.canvas.focusCard(id);self.window?.makeFirstResponder(self.canvas)}),anchor:sender)}
   private func createMap(){
-    let alert=NSAlert();alert.messageText="Новая карта";let field=NSTextField(frame:NSRect(x:0,y:0,width:260,height:24));field.placeholderString="Название карты";alert.accessoryView=field;alert.addButton(withTitle:"Создать");alert.addButton(withTitle:"Отмена")
+    let alert=makeKnotaAlert();alert.messageText="Новая карта";let field=NSTextField(frame:NSRect(x:0,y:0,width:260,height:24));field.placeholderString="Название карты";alert.accessoryView=field;alert.addButton(withTitle:"Создать");alert.addButton(withTitle:"Отмена")
     guard alert.runModal() == .alertFirstButtonReturn else{return}
     do{let record=try store.create(name:field.stringValue);guard readMaps() else{return};selectMap(record.id,notify:true)}catch{feedback.stringValue=error.localizedDescription;banner.isHidden=false;feedback.toolTip=feedback.stringValue}
   }

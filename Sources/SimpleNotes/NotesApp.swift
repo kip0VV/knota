@@ -1119,7 +1119,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
   }
 
   @objc func addTopic() {
-    let alert = NSAlert()
+    let alert = makeKnotaAlert()
     alert.messageText = "Новая папка"
     let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 26))
     alert.accessoryView = input
@@ -2561,7 +2561,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
       && name.utf8.count <= 200
   }
   func askName(title: String, initial: String) -> String? {
-    let alert = NSAlert()
+    let alert = makeKnotaAlert()
     alert.messageText = title
     let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 330, height: 26))
     input.stringValue = initial
@@ -2865,7 +2865,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
     } else {
       neighborCandidates = neighborRows
     }
-    let alert = NSAlert()
+    let alert = makeKnotaAlert()
     alert.messageText = "Переместить «\(target.lastPathComponent)» в Корзину?"
     let isFolder = (try? target.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
     let isBoard = !isFolder && ((try? String(contentsOf: target, encoding: .utf8)).map(NoteLinkIdentity.documentKind(from:)) == .board)
@@ -3062,7 +3062,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
     floatingWorkspace?.canvasBoard?.finishEditing()
     guard !saveInProgress else { status.stringValue = "Дождись завершения сохранения…"; return false }
     guard dirty else { return true }
-    let alert = NSAlert()
+    let alert = makeKnotaAlert()
     alert.messageText = "Сохранить изменения?"
     alert.addButton(withTitle: "Сохранить")
     alert.addButton(withTitle: "Отмена")
@@ -3301,7 +3301,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
     floatingWorkspace?.refreshControls()
   }
   func showError(_ message: String) {
-    let alert = NSAlert()
+    let alert = makeKnotaAlert()
     alert.messageText = "knota"
     alert.informativeText = message
     alert.runModal()

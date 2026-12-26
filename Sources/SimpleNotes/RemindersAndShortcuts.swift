@@ -109,7 +109,7 @@ extension NotesApp: UNUserNotificationCenterDelegate {
   @objc func configureQuickNoteShortcut() {
     suspendQuickNoteHotkey()
     defer { restoreQuickNoteHotkey() }
-    let alert = NSAlert()
+    let alert = makeKnotaAlert()
     alert.messageText = "Горячая клавиша быстрой заметки"
     alert.informativeText =
       "Работает даже когда knota закрыта."
@@ -243,7 +243,7 @@ extension NotesApp: UNUserNotificationCenterDelegate {
 
   @objc func contextReminder(_ sender: NSMenuItem) {
     guard let url = contextURL(sender) else { return }
-    let alert = NSAlert()
+    let alert = makeKnotaAlert()
     alert.messageText = "Напомнить о заметке"
     alert.informativeText = url.deletingPathExtension().lastPathComponent
     let savedTime = reminderRecords[relativePath(url)]?["time"] as? Double

@@ -353,7 +353,7 @@ extension NotesApp {
     guard let action = noteActions.first(where: { $0.id == id }) else { return }
     suspendQuickNoteHotkey()
     defer { restoreQuickNoteHotkey() }
-    let alert = NSAlert()
+    let alert = makeKnotaAlert()
     alert.messageText = action.title
     alert.informativeText =
       "Сочетание должно включать ⌘, ⌥ или ⌃."
