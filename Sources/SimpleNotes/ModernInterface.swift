@@ -71,14 +71,34 @@ enum ModernPalette {
   static var sidebar: NSColor { dark ? GraphitePalette.sidebar : color("#F0F1F4") }
   // V4 window gutter and home cards share the same existing matte palettes.
   static var workspaceBackground: NSColor {
-    color(dark ? (UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#1B1714" : "#17171A") : "#E9EAEE")
+    color(dark ? (UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#1B1714" : "#171715") : "#E9EAEE")
   }
   static var cardSurface: NSColor { surface }
   static let panelGap = ModernSpacing.panelGap
   static let panelRadius: CGFloat = 16
-  static var line: NSColor { dark ? color("#35353A") : color("#E3E5EA") }
-  static var text: NSColor { dark ? color("#EEEEF0") : color("#242630") }
-  static var muted: NSColor { dark ? color("#A0A0AA") : color("#656973") }
+  // App contrast is a device-local UI preference, not an override of the
+  // user's system accessibility preference. AppKit retains ownership of its
+  // system high-contrast appearance; our custom chrome opts in separately.
+  static let contrastPreferenceKey = "interfaceContrast"
+  static func enhancedContrast(preference: String?, system: Bool) -> Bool {
+    system || preference == "enhanced"
+  }
+  static var increasedContrast: Bool {
+    enhancedContrast(preference: UserDefaults.standard.string(forKey: contrastPreferenceKey),
+      system: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
+  }
+  static func borderColor(dark: Bool, enhanced: Bool) -> NSColor {
+    color(enhanced ? (dark ? "#77776E" : "#767B87") : (dark ? "#393934" : "#E3E5EA"))
+  }
+  static func primaryText(dark: Bool, enhanced: Bool) -> NSColor {
+    color(enhanced ? (dark ? "#FFFFFF" : "#14151A") : (dark ? "#EBE9E2" : "#242630"))
+  }
+  static func secondaryText(dark: Bool, enhanced: Bool) -> NSColor {
+    color(enhanced ? (dark ? "#E2E1D9" : "#30343B") : (dark ? "#A8A7A0" : "#656973"))
+  }
+  static var line: NSColor { borderColor(dark: dark, enhanced: increasedContrast) }
+  static var text: NSColor { primaryText(dark: dark, enhanced: increasedContrast) }
+  static var muted: NSColor { secondaryText(dark: dark, enhanced: increasedContrast) }
   // One local profile is active. The persisted choice is applied by its owner
   // only after a successful read/write; colors themselves are never persisted.
   private final class AccentCache: @unchecked Sendable {
@@ -94,14 +114,18 @@ enum ModernPalette {
   }
   static let accentOptions = [("default", "По умолчанию"), ("system", "Системный"),
     ("violet", "Фиолетовый"), ("blue", "Синий"), ("teal", "Бирюзовый"),
-    ("orange", "Оранжевый"), ("pink", "Розовый"), ("custom", "Свой цвет")]
+    ("orange", "Оранжевый"), ("pink", "Розовый"),
+    ("olive", "Оливковый"), ("sand", "Песочный"), ("rose", "Пыльно-розовый"),
+    ("mauve", "Серо-розовый"), ("slate", "Серо-синий"), ("steel", "Стальной"),
+    ("lilac", "Лиловый"), ("custom", "Свой цвет")]
   static var accent: NSColor { accent(inDark: dark) }
   static func accent(inDark dark: Bool) -> NSColor {
-    resolvedAccent(profileAccentChoice, dark: dark, contrastEnhanced: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
+    resolvedAccent(profileAccentChoice, dark: dark, contrastEnhanced: increasedContrast)
   }
   static func resolvedAccent(_ choice: String, dark: Bool, contrastEnhanced: Bool) -> NSColor {
     let fallback = dark ? (UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#DCA16C" : "#9A85E8") : "#497FE0"
-    let swatches = ["violet": "#9A85E8", "blue": "#497FE0", "teal": "#148C86", "orange": "#C97832", "pink": "#C26895"]
+    let swatches = ["violet": "#9A85E8", "blue": "#497FE0", "teal": "#148C86", "orange": "#C97832", "pink": "#C26895", "olive": "#A8AD78", "sand": "#C9AB81", "rose": "#C28F86",
+      "mauve": "#A58890", "slate": "#899CBF", "steel": "#7892A1", "lilac": "#B39BC4"]
     let raw: NSColor
     if choice == "system" {
       var resolved: NSColor?
@@ -111,7 +135,7 @@ enum ModernPalette {
       let hex = choice.count == 7 && choice.first == "#" && choice.dropFirst().allSatisfy(\.isHexDigit) ? choice : (swatches[choice] ?? fallback)
       raw = EditorStyle.color(hex) ?? color(fallback)
     }
-    let background = color(dark ? "#29292D" : "#F0F1F4")
+    let background = color(dark ? "#262622" : "#F0F1F4")
     let minimum: CGFloat = contrastEnhanced ? 4.5 : 3.0
     guard contrast(raw, background) < minimum else { return raw }
     return color(contrastingHex(raw, over:background, minimum:minimum))
@@ -158,7 +182,7 @@ enum ModernPalette {
   static var hover: NSColor { dark ? NSColor.white.withAlphaComponent(0.07) : NSColor.black.withAlphaComponent(0.06) }
   static var pressed: NSColor { dark ? NSColor.white.withAlphaComponent(0.13) : NSColor.black.withAlphaComponent(0.11) }
   static var inactiveSelection: NSColor {
-    color(dark ? (UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#41372D" : "#39393D") : "#DFE2E8")
+    color(dark ? (UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#41372D" : "#383833") : "#DFE2E8")
   }
   static var reduceTransparency: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency }
   /// Resolve a tint against its known opaque backdrop instead of exposing layers behind a panel.
@@ -166,8 +190,8 @@ enum ModernPalette {
     guard tint.alphaComponent > 0 else { return background }
     return background.blended(withFraction: tint.alphaComponent, of: tint.withAlphaComponent(1)) ?? background
   }
-  static var canvasHex: String { dark ? (UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#211C18" : "#1C1C1F") : "#FFFFFF" }
-  static var textHex: String { dark ? "#EEEEF0" : "#242630" }
+  static var canvasHex: String { dark ? (UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#211C18" : "#191917") : "#FFFFFF" }
+  static var textHex: String { increasedContrast ? (dark ? "#FFFFFF" : "#14151A") : (dark ? "#EBE9E2" : "#242630") }
   static func color(_ hex: String) -> NSColor { EditorStyle.color(hex)! }
 }
 
@@ -178,6 +202,9 @@ final class ModernButton: NSButton {
   // Settings navigation is a structural selection, not an accent action.
   // Opt in per control; all other buttons preserve their existing state styling.
   var usesNeutralSelection = false { didSet { needsDisplay = true } }
+  var usesCompactSettingsStyle = false {
+    didSet { invalidateIntrinsicContentSize(); needsDisplay = true }
+  }
   var compactTitlebar = false { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
   var iconTintOverride: NSColor? { didSet { needsDisplay = true } }
   private var hovering = false
@@ -276,8 +303,8 @@ final class ModernButton: NSButton {
   private var displayTitle: String { imagePosition == .imageOnly || (image != nil && title == "Button") ? "" : title }
   private var hasTrailingImage: Bool { image != nil && !displayTitle.isEmpty && imagePosition == .imageTrailing }
   private var iconWidth: CGFloat { image == nil ? 0 : hasTrailingImage ? 11 : 16 }
-  private var iconGap: CGFloat { iconWidth == 0 || displayTitle.isEmpty ? 0 : hasTrailingImage ? ModernSpacing.dense : compactTitlebar ? ModernSpacing.xs : ModernSpacing.iconGap }
-  private var horizontalContentPadding: CGFloat { compactTitlebar ? ModernSpacing.dense : ModernSpacing.md }
+  private var iconGap: CGFloat { iconWidth == 0 || displayTitle.isEmpty ? 0 : hasTrailingImage ? ModernSpacing.dense : (compactTitlebar || usesCompactSettingsStyle) ? ModernSpacing.xs : ModernSpacing.iconGap }
+  private var horizontalContentPadding: CGFloat { usesCompactSettingsStyle ? ModernSpacing.sm : compactTitlebar ? ModernSpacing.dense : ModernSpacing.md }
   private func measureLabel(_ value: String) -> CGFloat {
     ceil((value as NSString).size(withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 12, weight: .medium)]).width)
   }
@@ -294,7 +321,7 @@ final class ModernButton: NSButton {
     max(0, bounds.width - 2 * drawingContentPadding - iconWidth - iconGap)
   }
   override var intrinsicContentSize: NSSize {
-    let height: CGFloat = max(controlSize == .small ? ModernSpacing.compactControl : ModernSpacing.control, (font?.pointSize ?? 12) + ModernSpacing.lg)
+    let height: CGFloat = max(controlSize == .small || usesCompactSettingsStyle ? ModernSpacing.compactControl : ModernSpacing.control, (font?.pointSize ?? 12) + ModernSpacing.lg)
     return NSSize(width: displayTitle.isEmpty ? height : measuredLabelWidth + 2 * horizontalContentPadding + iconWidth + iconGap, height: height)
   }
   override func updateTrackingAreas() {
@@ -337,6 +364,15 @@ final class ModernButton: NSButton {
       }
       background.setFill()
       NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7).fill()
+    }
+    if ModernPalette.increasedContrast && isEnabled &&
+      (role == .secondary || role == .primary || selected || hasTransientHighlight) {
+      let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: 7, yRadius: 7)
+      (selected && isActiveWindow ? look.accent : look.line).setStroke()
+      outline.lineWidth = 1.25; outline.stroke()
+    } else if usesCompactSettingsStyle && role == .secondary && isEnabled {
+      let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 1.5, dy: 1.5), xRadius: 6, yRadius: 6)
+      look.line.withAlphaComponent(0.65).setStroke(); outline.lineWidth = 0.75; outline.stroke()
     }
     let color: NSColor = !isEnabled ? look.disabled
       : role == .primary && isActiveWindow ? ModernPalette.foreground(on: background) : role == .danger ? .systemRed
@@ -399,7 +435,7 @@ final class ModernButton: NSButton {
 /// bezel: content tabs have one moving underline, tool modes a quiet surface.
 /// Preserve NSSegmentedControl's item/cell/target/action/AX model.
 final class ModernSegmentedControl: NSSegmentedControl {
-  enum Presentation { case tabs, modes }
+  enum Presentation { case tabs, modes, settings }
   var presentation = Presentation.modes {
     didSet { invalidateIntrinsicContentSize(); needsLayout = true; needsDisplay = true; updateIndicator(animated: false) }
   }
@@ -430,21 +466,38 @@ final class ModernSegmentedControl: NSSegmentedControl {
     NSColor.black.setFill()
     NSBezierPath(roundedRect: focusRingMaskBounds, xRadius: 6, yRadius: 6).fill()
   }
-  private var labelFont: NSFont { font ?? .systemFont(ofSize: 13, weight: .medium) }
+  private var labelFont: NSFont {
+    presentation == .settings ? .systemFont(ofSize: 12, weight: .regular) : (font ?? .systemFont(ofSize: 13, weight: .medium))
+  }
   private var active: Bool { window?.isKeyWindow == true && NSApp.isActive }
-  private var controlHeight: CGFloat { max(ModernSpacing.compactControl, ceil(labelFont.ascender - labelFont.descender + labelFont.leading) + ModernSpacing.md) }
+  private var controlHeight: CGFloat {
+    if presentation == .settings { return ModernSpacing.compactControl }
+    return max(ModernSpacing.compactControl, ceil(labelFont.ascender - labelFont.descender + labelFont.leading) + ModernSpacing.md)
+  }
   private func naturalWidth(_ index: Int) -> CGFloat {
     let label = label(forSegment: index) ?? ""
     let titleWidth = ceil((label as NSString).size(withAttributes: [.font: labelFont]).width)
     let imageWidth: CGFloat = image(forSegment: index) == nil ? 0 : ModernSpacing.icon + (label.isEmpty ? 0 : ModernSpacing.sm)
-    return max(ModernSpacing.compactControl, titleWidth + imageWidth + 2 * ModernSpacing.md)
+    let padding = presentation == .settings ? ModernSpacing.sm : ModernSpacing.md
+    return max(ModernSpacing.compactControl, titleWidth + imageWidth + 2 * padding)
   }
   override var intrinsicContentSize: NSSize {
+    if presentation == .settings {
+      let segment = (0..<segmentCount).map(naturalWidth).max() ?? 0
+      return NSSize(width: segment * CGFloat(segmentCount) + ModernSpacing.xs, height: controlHeight)
+    }
     let width = (0..<segmentCount).reduce(CGFloat.zero) { $0 + naturalWidth($1) }
     return NSSize(width: width + CGFloat(max(0, segmentCount - 1)) * ModernSpacing.xs, height: controlHeight)
   }
   private func segmentFrames() -> [NSRect] {
     guard segmentCount > 0 else { return [] }
+    if presentation == .settings {
+      // One joined track and balanced segments, with the entire surface
+      // represented by the native cell's real keyboard and AX hit regions.
+      let width = bounds.width / CGFloat(segmentCount)
+      return (0..<segmentCount).map { NSRect(x: bounds.minX + CGFloat($0) * width,
+        y: bounds.minY, width: width, height: bounds.height) }
+    }
     let natural = (0..<segmentCount).map(naturalWidth)
     let gap = ModernSpacing.xs
     let available = max(0, bounds.width - CGFloat(segmentCount - 1) * gap)
@@ -578,13 +631,28 @@ final class ModernSegmentedControl: NSSegmentedControl {
     // Native AX or cell-based selection can bypass the Swift property setter.
     if presentation == .tabs && previousIndicatorSegment != selectedSegment { updateIndicator(animated: true) }
     let look = ModernControlColors(self)
+    let settings = presentation == .settings
+    if settings {
+      let track = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7)
+      ModernPalette.opaqueTint(look.hover.withAlphaComponent(0.055), over: look.surface).setFill(); track.fill()
+      if ModernPalette.increasedContrast { look.line.setStroke(); track.lineWidth = 1; track.stroke() }
+    }
     for (index, rect) in segmentFrames().enumerated() where rect.width > 0 {
       let selected = isSelected(forSegment: index), enabled = isEnabled && isEnabled(forSegment: index)
       let hovered = active && hoverSegment == index && enabled, pressed = active && pressedSegment == index && enabled
-      let back = pressed ? look.pressed : hovered ? look.hover : selected && presentation == .modes ? look.modeSelected : .clear
+      let back: NSColor
+      if settings && selected {
+        back = enabled ? look.accent.withAlphaComponent(pressed ? 0.30 : hovered ? 0.26 : active ? 0.22 : 0.17) : look.modeSelected
+      } else {
+        back = pressed ? look.pressed : hovered ? look.hover : selected && presentation == .modes ? look.modeSelected : .clear
+      }
       if back.alphaComponent > 0 {
         let resolved = (Self.reduceTransparencyOverride ?? ModernPalette.reduceTransparency) ? ModernPalette.opaqueTint(back, over: look.surface) : back
-        resolved.setFill(); NSBezierPath(roundedRect: rect.insetBy(dx: 1, dy: 2), xRadius: 7, yRadius: 7).fill()
+        let tile = NSBezierPath(roundedRect: rect.insetBy(dx: settings ? 2 : 1, dy: 2), xRadius: settings ? 5 : 7, yRadius: settings ? 5 : 7)
+        resolved.setFill(); tile.fill()
+        if settings && selected && ModernPalette.increasedContrast {
+          look.accent.setStroke(); tile.lineWidth = 1; tile.stroke()
+        }
       }
       let tint = !enabled ? look.disabled : selected || hovered ? look.text : look.muted
       let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .center; paragraph.lineBreakMode = .byTruncatingTail
@@ -630,14 +698,15 @@ struct ModernControlColors {
     let dark = view.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     let match = dark == ModernPalette.dark
     surface = match ? ModernPalette.surface : ModernPalette.color(dark ? "#262629" : "#FAFAFB")
-    text = match ? ModernPalette.text : ModernPalette.color(dark ? "#EEEEF0" : "#242630")
-    muted = match ? ModernPalette.muted : ModernPalette.color(dark ? "#A0A0AA" : "#656973")
-    line = match ? ModernPalette.line : ModernPalette.color(dark ? "#38383D" : "#E3E5EA")
+    let enhanced = ModernPalette.increasedContrast
+    text = ModernPalette.primaryText(dark: dark, enhanced: enhanced)
+    muted = ModernPalette.secondaryText(dark: dark, enhanced: enhanced)
+    line = match ? ModernPalette.line : ModernPalette.borderColor(dark: dark, enhanced: enhanced)
     accent = ModernPalette.accent(inDark: dark)
     hover = dark ? .white.withAlphaComponent(0.07) : .black.withAlphaComponent(0.05)
     pressed = dark ? .white.withAlphaComponent(0.13) : .black.withAlphaComponent(0.11)
     modeSelected = dark ? .white.withAlphaComponent(0.14) : .black.withAlphaComponent(0.10)
-    disabled = muted.blended(withFraction: 0.24, of: surface) ?? muted
+    disabled = muted.blended(withFraction: enhanced ? 0.16 : 0.24, of: surface) ?? muted
   }
   static func draw(_ image: NSImage, color: NSColor, in available: NSRect) {
     let factor = min(available.width / max(1, image.size.width), available.height / max(1, image.size.height))
@@ -683,7 +752,10 @@ struct ModernSwiftButtonStyle: ButtonStyle {
         .frame(minHeight: role == .row ? 0 : ModernSpacing.compactControl)
         .background(background, in: RoundedRectangle(cornerRadius: 7))
         .overlay {
-          RoundedRectangle(cornerRadius: 7).strokeBorder(focused && enabled ? accent : .clear, lineWidth: 1.25)
+          RoundedRectangle(cornerRadius: 7).strokeBorder(
+            focused && enabled ? accent : ModernPalette.increasedContrast && enabled && (role == .secondary || role == .primary)
+              ? Color(nsColor: ModernPalette.borderColor(dark: dark, enhanced: true)) : .clear,
+            lineWidth: ModernPalette.increasedContrast ? 1.8 : 1.25)
             .allowsHitTesting(false)
         }
         .contentShape(Rectangle())
@@ -775,7 +847,7 @@ final class ModernRowView: NSTableRowView {
     // in the actual table, rather than a permanently saturated leading stripe.
     if activeWindow && isEmphasized {
       ModernPalette.accent.setStroke()
-      shape.lineWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 2 : 1
+      shape.lineWidth = ModernPalette.increasedContrast ? 2 : 1
       shape.stroke()
     }
   }

@@ -12,7 +12,6 @@ struct SettingsSectionDescriptor {
     .init(id: "Общие", title: "Общие", symbol: "gearshape", group: "Приложение", keywords: ["запуск", "старт"]),
     .init(id: "Оформление", title: "Внешний вид", symbol: "sun.max", group: "Приложение", keywords: ["оформление", "цвет", "тема"]),
     .init(id: "Редактор", title: "Редактор и чтение", symbol: "text.alignleft", group: "Приложение", keywords: ["текст", "заметка", "доска", "Markdown"]),
-    .init(id: "Рабочее пространство", title: "Рабочее пространство", symbol: "rectangle.split.2x1", group: "Приложение", keywords: ["раскладка", "окно", "панели"]),
     .init(id: "Горячие клавиши", title: "Сочетания клавиш", symbol: "keyboard", group: "Приложение", keywords: ["горячие клавиши", "хоткей", "shortcut"]),
     .init(id: "Библиотека", title: "Библиотека и хранение", symbol: "folder", group: "Данные", keywords: ["файлы", "папка", "хранилище"]),
     .init(id: "Планирование", title: "Планирование", symbol: "calendar", group: "Данные", keywords: ["задачи", "календарь", "напоминания"]),
@@ -34,16 +33,20 @@ final class SettingsSearchResult {
   weak var anchor: NSView?
   private let availability: (() -> Bool)?
   let prepareReveal: (() -> Void)?
+  let performCommand: (() -> Bool)?
 
   init(id: Int, sectionID: String, sectionTitle: String, title: String,
-       synonyms: [String], anchor: NSView, available: (() -> Bool)?, prepareReveal: (() -> Void)?) {
+       synonyms: [String], anchor: NSView?, available: (() -> Bool)?, prepareReveal: (() -> Void)?,
+       performCommand: (() -> Bool)? = nil) {
     self.id = id; self.sectionID = sectionID; self.sectionTitle = sectionTitle
     self.title = title; self.synonyms = synonyms; self.anchor = anchor
-    self.availability = available; self.prepareReveal = prepareReveal
+    self.availability = available; self.prepareReveal = prepareReveal; self.performCommand = performCommand
   }
 
   var isAvailable: Bool {
-    guard let anchor, availability?() != false else { return false }
+    guard availability?() != false else { return false }
+    if performCommand != nil { return true }
+    guard let anchor else { return false }
     // A disclosure that can genuinely be opened is searchable even while
     // collapsed. Hidden/unavailable features are never searchable by default.
     if prepareReveal != nil { return true }
@@ -92,8 +95,8 @@ final class SettingsNavigationView: NSView, NSSearchFieldDelegate, NSTableViewDa
   let searchField = NSSearchField()
   private let back = ModernButton(title: "Вернуться в приложение", target: nil, action: nil)
   private let sectionsStack = NSStackView()
-  private let sectionScroll = NSScrollView()
-  private let resultsScroll = NSScrollView()
+  private let sectionScroll = OverlayThumbScrollView()
+  private let resultsScroll = OverlayThumbScrollView()
   private let resultsTable = SettingsSearchTable()
   private let empty = NSTextField(wrappingLabelWithString: "Ничего не найдено. Попробуй другое название.")
   private let profileButton = ModernButton()
@@ -134,10 +137,9 @@ final class SettingsNavigationView: NSView, NSSearchFieldDelegate, NSTableViewDa
     searchField.setAccessibilityIdentifier("settings.search")
     searchField.setAccessibilityLabel("Поиск настроек")
 
-    func configureScroll(_ scroll: NSScrollView) {
+    func configureScroll(_ scroll: OverlayThumbScrollView) {
       scroll.drawsBackground = false; scroll.borderType = .noBorder
-      scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = false
-      scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay
+      scroll.installOverlayThumb()
     }
     configureScroll(sectionScroll); configureScroll(resultsScroll)
     sectionScroll.identifier = .init("settings.sectionsScroll")
@@ -327,6 +329,16 @@ final class SettingsNavigationView: NSView, NSSearchFieldDelegate, NSTableViewDa
       title: title, synonyms: synonyms, anchor: anchor, available: available, prepareReveal: prepareReveal))
   }
 
+  /// A real action outside the settings pages (for example the layout
+  /// manager). It keeps the matching command searchable without introducing
+  /// a dummy category, hidden form, or an inaccessible view anchor.
+  func registerCommand(sectionTitle: String, title: String, synonyms: [String] = [],
+                       available: (() -> Bool)? = nil, perform: @escaping () -> Bool) {
+    parameters.append(.init(id: parameters.count, sectionID: "command", sectionTitle: sectionTitle,
+      title: title, synonyms: synonyms, anchor: nil, available: available, prepareReveal: nil,
+      performCommand: perform))
+  }
+
   private func normalized(_ value: String) -> String {
     value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "ru_RU"))
       .components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }.joined(separator: " ")
@@ -408,8 +420,10 @@ final class SettingsNavigationView: NSView, NSSearchFieldDelegate, NSTableViewDa
     guard result.isAvailable, onResult?(result) == true else { updateResults(keepSelection: true); return }
     lastRevealedParameter = result
     clearQuery(); updateResults()
-    selectSection(result.sectionID)
-    if let button = sectionButtons[result.sectionID] { button.scrollToVisible(button.bounds) }
+    if result.performCommand == nil {
+      selectSection(result.sectionID)
+      if let button = sectionButtons[result.sectionID] { button.scrollToVisible(button.bounds) }
+    }
     if focusControl, let anchor = result.anchor {
       // The keyboard may continue directly into the actual enabled setting
       // control after locating it; never trigger that control's action here.
@@ -423,7 +437,9 @@ final class SettingsNavigationView: NSView, NSSearchFieldDelegate, NSTableViewDa
     }
   }
   @discardableResult func reveal(_ result: SettingsSearchResult, in tabs: NSTabView) -> Bool {
-    guard result.isAvailable, let anchor = result.anchor,
+    guard result.isAvailable else { return false }
+    if let command = result.performCommand { return command() }
+    guard let anchor = result.anchor,
       let item = tabs.tabViewItems.first(where: { ($0.identifier as? String) == result.sectionID }),
       let page = item.view as? SettingsPageScrollView else { return false }
     tabs.selectTabViewItem(item)
@@ -469,6 +485,8 @@ final class SettingsNavigationView: NSView, NSSearchFieldDelegate, NSTableViewDa
   func refreshStyle() {
     layer?.backgroundColor = ModernPalette.surface.cgColor
     searchField.backgroundColor = ModernPalette.surface; searchField.textColor = ModernPalette.text
+    searchField.placeholderAttributedString = NSAttributedString(string:"Поиск настроек",attributes:[.foregroundColor:ModernPalette.muted,.font:NSFont.systemFont(ofSize:12)])
+    if let fieldEditor=searchField.currentEditor() as? NSTextView { fieldEditor.textColor=ModernPalette.text;fieldEditor.insertionPointColor=ModernPalette.text }
     groupLabels.forEach { $0.textColor = ModernPalette.muted }
     profileNameLabel.textColor = ModernPalette.text; profileCaption.textColor = ModernPalette.muted
     empty.textColor = ModernPalette.muted

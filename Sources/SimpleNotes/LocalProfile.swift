@@ -31,7 +31,7 @@ struct LocalProfile: Codable, Equatable {
         throw LocalProfileError.invalid
       }
       accent = accent.uppercased()
-    } else if !["default", "system", "violet", "blue", "teal", "orange", "pink"].contains(accent) {
+    } else if !["default", "system", "violet", "blue", "teal", "orange", "pink", "olive", "sand", "rose", "mauve", "slate", "steel", "lilac"].contains(accent) {
       throw LocalProfileError.invalid
     }
     if var prefs = pagePreferences {

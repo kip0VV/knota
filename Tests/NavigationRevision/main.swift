@@ -483,8 +483,8 @@ check(ws.isSettingsVisible && settingsWindow===main && settingsRoot.window===mai
       "Normal settings occupies the existing main window, not a second window")
 check(find("noteDocumentTitle",main)==nil && find("libraryScopePicker",main)==nil,
       "Settings replaces the workspace rather than leaving note/library controls visibly behind it")
-check(settingsTabs.tabViewItems.count==10 && Set(settingsTabs.tabViewItems.map(\.label))==Set(["Общие","Внешний вид","Редактор и чтение","Библиотека и хранение","Рабочее пространство","Планирование","Виджеты","Сочетания клавиш","Экспорт","Учётная запись"]),
-      "Left settings navigation contains all ten proposed sections, no legacy Panels")
+check(settingsTabs.tabViewItems.count==9 && Set(settingsTabs.tabViewItems.map(\.label))==Set(["Общие","Внешний вид","Редактор и чтение","Библиотека и хранение","Планирование","Виджеты","Сочетания клавиш","Экспорт","Учётная запись"]),
+      "Left settings navigation contains all nine proposed sections, no redundant workspace page")
 for theme in ["dark", "light"] {
   defaults.set(theme, forKey: "appearance"); app.applyTheme(); spin()
   click("settings.section.Интеграции",main); spin()
@@ -507,12 +507,18 @@ for theme in ["dark", "light"] {
     check(settingsTabs.selectedTabViewItem===tab && settingsRoot.bounds.size == originalSize && (tab.view?.bounds.height ?? 0) >= 480,
           "Real left-navigation page remains aligned: " + tab.label)
   }
-  click("settings.section.Рабочее пространство",main)
-  let workspacePage=views(settingsTabs.selectedTabViewItem!.view!)
-  check(["sidebar","editor","folders","info","today","board","reminders","fullTools","lock"].allSatisfy { id in
-      workspacePage.contains{($0 as? NSSwitch)?.identifier?.rawValue==id}
-    },"All former Panels controls are preserved in actual Workspace content")
-  try capture(main,"settings-workspace-\(theme).png")
+  let submenu=ws.viewMenu.items.first{$0.title=="Панели"}!.submenu!
+  ws.menuNeedsUpdate(submenu)
+  check((ws.panelChoices+[("lock","Закрепить расположение панелей")]).allSatisfy{ id,title in
+    submenu.items.contains{($0.representedObject as? String)==id && $0.title==(id=="editor" && ws.standardLayout ? "Фокус на заметке" : title) && $0.target===ws && $0.action==#selector(FloatingWorkspace.togglePanel(_:))}
+  },"All former Panels controls remain actual View → Panels commands")
+  let command=ws.viewMenu.items.first{$0.title=="Расположение панелей…"}!
+  check(NSApp.sendAction(command.action!,to:command.target,from:command),"Real layout-manager command");spin()
+  guard let manager=NSApp.windows.first(where:{$0.identifier?.rawValue=="workspaceLayoutManager" && $0.isVisible}) else{fatalError("Missing layout manager")}
+  check(find("workspace.layouts.save",manager) != nil && find("workspace.layouts.reset",manager) != nil && ws.isSettingsVisible,
+    "Compact manager exposes meaningful actions without creating another Settings section or replacing current page")
+  try capture(manager,"settings-workspace-\(theme).png")
+  manager.performClose(nil);main.makeKeyAndOrderFront(nil);spin()
   click("settings.section.Общие",main)
   let general=views(settingsTabs.selectedTabViewItem!.view!)
   check(!general.contains{($0 as? NSSwitch)?.identifier?.rawValue=="sidebar"},

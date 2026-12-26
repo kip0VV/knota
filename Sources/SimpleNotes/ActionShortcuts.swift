@@ -168,7 +168,9 @@ extension NotesApp {
   func appendViewActionShortcuts(to menu: NSMenu) {
     addMenuCommand("Главная", #selector(showHomeFromMenu), to: menu)
     addMenuCommand("Граф связей…", #selector(showNoteMap), to: menu)
-    if let sidebar = menu.items.first(where: { ($0.representedObject as? String) == "sidebar" }) {
+    let panelsMenu = menu.items.first(where: { $0.submenu?.title == "Панели" })?.submenu
+    if let sidebar = panelsMenu?.items.first(where: { ($0.representedObject as? String) == "sidebar" })
+      ?? menu.items.first(where: { ($0.representedObject as? String) == "sidebar" }) {
       shortcutMenuItems["sidebar"] = sidebar
     } else { addShortcutItems(["sidebar"], to: menu) }
     menu.addItem(.separator())
@@ -260,6 +262,9 @@ extension NotesApp {
       // must not accidentally act on a hidden note, canvas or map.
       if self.floatingWorkspace?.isSettingsVisible == true, active === self.window {
         if event.keyCode == 53, flags.isEmpty {
+          if let field = self.settingsController?.navigation.searchField, ModernDropdown.isPresenting(anchoredAt: field) {
+            ModernDropdown.dismissAll(); return nil
+          }
           if self.settingsController?.consumeSettingsSearchEscape() != true {
             self.floatingWorkspace?.returnFromSettings()
           }

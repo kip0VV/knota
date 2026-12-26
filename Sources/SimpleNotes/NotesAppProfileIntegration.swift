@@ -34,12 +34,13 @@ struct ProfileHiddenWindow {
       profileFooterAvatarCache = nil
       return nil
     }
-    if let cached = profileFooterAvatarCache, cached.id == profile.id, cached.revision == profile.revision {
+    let accentKey=ModernPalette.rgbHex(ModernPalette.resolvedAccent(profile.accent,dark:ModernPalette.dark,contrastEnhanced:ModernPalette.increasedContrast)) ?? profile.accent
+    if let cached = profileFooterAvatarCache, cached.id == profile.id, cached.revision == profile.revision, cached.accentKey == accentKey {
       return (profile.displayName, cached.image)
     }
     let photo = profile.page.avatarMode == .photo ? (try? profileStore?.photoData(for: profile)) : nil
     let image = ProfilePageView.avatarImage(profile: profile, photoData: photo, size: 96)
-    profileFooterAvatarCache = (profile.id, profile.revision, image)
+    profileFooterAvatarCache = (profile.id, profile.revision, accentKey, image)
     return (profile.displayName, image)
   }
   var canCreateLocalProfile: Bool { localProfile == nil && !profileAccessBlocked && !profileSetupBusy }
@@ -140,8 +141,15 @@ struct ProfileHiddenWindow {
 
   private func prepareWindowsForProfileLock() throws {
     floatingWorkspace?.dismissQuickLibrarySearch()
+    // Discard an uncommitted appearance draft before locking. This attached
+    // sheet has no document data or writes until explicit Apply.
+    let cancelledAppearanceSheet = settingsController?.cancelAppearancePicker()
+    let attached = window?.attachedSheet
+    // AppKit can retain the ended sheet during its closing animation. Allow
+    // only this exact already-cancelled picker, never an unrelated dialog.
+    let appearanceSheetIsEnding = attached != nil && attached === cancelledAppearanceSheet
     guard !profileSetupBusy, !saveInProgress, NSApp.modalWindow == nil,
-      window?.attachedSheet == nil || floatingWorkspace?.containsQuickLibrarySearchSheet(window?.attachedSheet) == true else {
+      attached == nil || appearanceSheetIsEnding || floatingWorkspace?.containsQuickLibrarySearchSheet(attached) == true else {
       throw ProfileSecurityFailure.busy
     }
     ModernDropdown.dismissAll()
@@ -171,6 +179,7 @@ struct ProfileHiddenWindow {
       profileSavedMenu = nil
       completeStartupAfterProfileAccess()
     } else if wasBlocked {
+      if contrastRefreshPending { contrastRefreshPending=false; applyTheme() }
       restoreProfileWindows()
       resumeProfileContentUpdates()
       if notificationsEnabled { rescheduleReminders() }
@@ -395,13 +404,6 @@ struct ProfileHiddenWindow {
     explanation.textColor = ModernPalette.muted
     let name = NSTextField(frame: NSRect(x: 0, y: 0, width: 315, height: 26)); name.placeholderString = "Имя"; name.stringValue = previous?.displayName ?? ""
     name.setAccessibilityLabel("Имя профиля")
-    let avatar = NSPopUpButton(frame: .zero, pullsDown: false); avatar.setAccessibilityLabel("Аватар профиля")
-    let avatars = ["Профиль", "Книга", "Лист", "Луна", "Искры", "Горы", "Лапа", "Карандаш"]
-    for (i,key) in LocalProfile.avatars.enumerated() {
-      avatar.addItem(withTitle: avatars[i]); avatar.lastItem?.representedObject = key
-      avatar.lastItem?.image = NSImage(systemSymbolName: key, accessibilityDescription: nil)
-    }
-    avatar.selectItem(at: LocalProfile.avatars.firstIndex(of: previous?.avatar ?? LocalProfile.avatars[0]) ?? 0)
     let enable = NSButton(checkboxWithTitle: "Блокировка через Touch ID / macOS", target: nil, action: nil)
     enable.state = previous?.lockEnabled == true ? .on : .off
     let timeout = NSPopUpButton(frame: .zero, pullsDown: false); timeout.setAccessibilityLabel("Автоблокировка")
@@ -415,10 +417,10 @@ struct ProfileHiddenWindow {
     accept.keyEquivalent = "\r"; accept.setAccessibilityIdentifier("profileFormAccept")
     let cancel = NSButton(title: "Отмена", target: actions, action: #selector(LocalProfileFormActions.cancel(_:)))
     cancel.keyEquivalent = "\u{1b}"; cancel.setAccessibilityIdentifier("profileFormCancel")
-    name.setAccessibilityIdentifier("profileDisplayName"); avatar.setAccessibilityIdentifier("profileAvatar")
+    name.setAccessibilityIdentifier("profileDisplayName")
     enable.setAccessibilityIdentifier("profileProtectionEnabled"); timeout.setAccessibilityIdentifier("profileAutoLock")
     let buttons = NSStackView(views: [cancel, accept]); buttons.orientation = .horizontal; buttons.spacing = ModernSpacing.sm
-    let form = NSStackView(views: [explanation,name,avatar,enable,timeout,privacy,buttons]); form.orientation = .vertical; form.alignment = .leading; form.spacing = ModernSpacing.md
+    let form = NSStackView(views: [explanation,name,enable,timeout,privacy,buttons]); form.orientation = .vertical; form.alignment = .leading; form.spacing = ModernSpacing.md
     let body = NSView(); panel.contentView = body; form.translatesAutoresizingMaskIntoConstraints = false; body.addSubview(form)
     let inset = ModernSpacing.xl
     NSLayoutConstraint.activate([
@@ -427,7 +429,7 @@ struct ProfileHiddenWindow {
       form.topAnchor.constraint(equalTo: body.topAnchor, constant: inset),
       form.bottomAnchor.constraint(lessThanOrEqualTo: body.bottomAnchor, constant: -inset),
       explanation.widthAnchor.constraint(equalTo: form.widthAnchor), privacy.widthAnchor.constraint(equalTo: form.widthAnchor),
-      name.widthAnchor.constraint(equalTo: form.widthAnchor), avatar.widthAnchor.constraint(equalTo: form.widthAnchor),
+      name.widthAnchor.constraint(equalTo: form.widthAnchor),
       timeout.widthAnchor.constraint(equalTo: form.widthAnchor), buttons.trailingAnchor.constraint(equalTo: form.trailingAnchor)
     ])
     panel.initialFirstResponder = name; panel.defaultButtonCell = accept.cell as? NSButtonCell
@@ -442,7 +444,7 @@ struct ProfileHiddenWindow {
     print("PROFILE FORM: modal returned", response.rawValue)
     #endif
     guard response == .alertFirstButtonReturn else { return }
-    guard let avatarKey = avatar.selectedItem?.representedObject as? String else { return }
+    let avatarKey = previous?.avatar ?? LocalProfile.avatars[0]
     let wantedLock = enable.state == .on, minutes = timeout.selectedTag()
     do {
       if let previous {
@@ -502,7 +504,7 @@ struct ProfileHiddenWindow {
       alert.informativeText = "Здесь показываются записи, перемещённые knota после подключения профиля. Ранее удалённые файлы доступны в Корзине macOS."
       let listing = NSTextView(frame: NSRect(x: 0,y: 0,width: 330,height: 125)); listing.isEditable = false; listing.isSelectable = true
       listing.string = entries.isEmpty ? "Нет удалённых записей" : entries.map { $0.originalRelativePath + ($0.availableURL == nil ? " · недоступно" : "") }.joined(separator: "\n")
-      let scroll = NSScrollView(frame: NSRect(x:0,y:0,width:340,height:130)); scroll.documentView = listing; scroll.hasVerticalScroller = true
+      let scroll = OverlayThumbScrollView(frame: NSRect(x:0,y:0,width:340,height:130)); scroll.documentView = listing; scroll.installOverlayThumb()
       alert.accessoryView = scroll; alert.addButton(withTitle: "Корзина macOS"); alert.addButton(withTitle: "Закрыть")
       if alert.runModal() == .alertFirstButtonReturn { openSystemTrash() }
     } catch { showError(error.localizedDescription) }

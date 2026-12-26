@@ -22,15 +22,18 @@ for path in sorted(files,key=lambda p:p.relative_to(root).as_posix()):
     digest.update(hashlib.sha256(path.read_bytes()).digest())
 print("Production sources and renderer resources SHA256:",digest.hexdigest())
 PYTHON
-xcrun swiftc -whole-module-optimization -num-threads 2 -swift-version 5 "${files[@]}" "$project/Tests/SettingsRedesign/main.swift" "$project/Tests/SettingsRedesign/PrivateProfileFlow.swift" \
+source "$project/scripts/qa-native-build.sh"
+qa_swiftc "$project" -whole-module-optimization -num-threads 2 -swift-version 5 "${files[@]}" "$project/Tests/SettingsRedesign/main.swift" "$project/Tests/SettingsRedesign/PrivateProfileFlow.swift" \
   -framework Cocoa -framework WebKit -framework QuartzCore -framework Carbon -framework UserNotifications \
   -framework CoreML -framework EventKit -framework Security -framework LocalAuthentication -o "$app/Contents/MacOS/SettingsRedesign" 2>&1 | tee "$out/build.log"
 settingsFixture="$(mktemp -d /tmp/KnotaSettingsRedesign-XXXXXXXX)"
 profileFixture="$(mktemp -d /tmp/KnotaSettingsRedesign-XXXXXXXX)"
+demoFixture=""
+if [[ "${KNOTA_PROFILE_DEMO:-0}" == 1 ]]; then demoFixture="$(mktemp -d /tmp/KnotaSettingsRedesign-XXXXXXXX)"; fi
 export KNOTA_SETTINGS_FIXTURE="$settingsFixture"
 export KNOTA_SETTINGS_SNAPSHOTS="$out/snapshots"
 cleanup() {
-  for fixture in "$settingsFixture" "$profileFixture"; do
+  for fixture in "$settingsFixture" "$profileFixture" "$demoFixture"; do
     case "$fixture" in /tmp/KnotaSettingsRedesign-????????) [[ ! -L "$fixture" ]] && /bin/rm -rf -- "$fixture";; esac
   done
 }
@@ -60,6 +63,15 @@ PYTHON
 # Both paths are isolated and report their own failures. The same compiler
 # output is reused, but the settings profile cannot affect the page fixture.
 exitCode=0
+if [[ -n "$demoFixture" ]]; then
+  export KNOTA_SETTINGS_FIXTURE="$demoFixture"
+  run profile-demo --profile-demo || exitCode=$?
+fi
+if [[ "${KNOTA_PROFILE_DEMO_ONLY:-0}" == 1 ]]; then
+  [[ -n "$demoFixture" ]] || { echo "KNOTA_PROFILE_DEMO_ONLY requires KNOTA_PROFILE_DEMO=1" >&2; exit 2; }
+  exit "$exitCode"
+fi
+export KNOTA_SETTINGS_FIXTURE="$settingsFixture"
 run seed && run cold --cold || exitCode=$?
 export KNOTA_SETTINGS_FIXTURE="$profileFixture"
 run profile-seed --profile-seed && run profile-cold --profile-cold || exitCode=$?

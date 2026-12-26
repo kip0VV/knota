@@ -2,12 +2,12 @@ import Cocoa
 
 // Two matte palettes: graphite/blue and warm charcoal/orange.
 enum GraphitePalette {
-  static var canvas: NSColor { EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#211C18" : "#1C1C1F")! }
-  static var surface: NSColor { EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#29221D" : "#242427")! }
-  static var sidebar: NSColor { EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#302820" : "#29292D")! }
-  static var line: NSColor { EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#514032" : "#35353A")! }
-  static var text: NSColor { EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#EEE2D6" : "#EEEEF0")! }
-  static var muted: NSColor { EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#B5A18E" : "#A0A0AA")! }
+  static var canvas: NSColor { EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#211C18" : "#191917")! }
+  static var surface: NSColor { EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#29221D" : "#232321")! }
+  static var sidebar: NSColor { EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#302820" : "#262622")! }
+  static var line: NSColor { if ModernPalette.increasedContrast { return ModernPalette.borderColor(dark: true, enhanced: true) }; return EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#514032" : "#393934")! }
+  static var text: NSColor { if ModernPalette.increasedContrast { return ModernPalette.primaryText(dark: true, enhanced: true) }; return EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#EEE2D6" : "#EBE9E2")! }
+  static var muted: NSColor { if ModernPalette.increasedContrast { return ModernPalette.secondaryText(dark: true, enhanced: true) }; return EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#B5A18E" : "#A8A7A0")! }
   static var accent: NSColor { ModernPalette.accent(inDark: true) }
   static var selection: NSColor { ModernPalette.opaqueTint(accent.withAlphaComponent(0.19), over: surface) }
 }

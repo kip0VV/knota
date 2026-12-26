@@ -4,7 +4,7 @@ let application = NSApplication.shared
 let domain = "io.github.kip0vv.SimpleNotes.control-reference-tests"
 precondition(Bundle.main.bundleIdentifier == domain)
 let defaults = UserDefaults.standard, manager = FileManager.default
-let fixture = manager.temporaryDirectory.appendingPathComponent("PostV4ControlReference-" + UUID().uuidString)
+let fixture = manager.temporaryDirectory.appendingPathComponent("KnotaControlAudit-" + UUID().uuidString)
 try manager.createDirectory(at: fixture, withIntermediateDirectories: true)
 defaults.removePersistentDomain(forName: domain)
 defer { defaults.removePersistentDomain(forName: domain); try? manager.removeItem(at: fixture) }
@@ -241,6 +241,41 @@ for theme in ["dark","light"] {
   }
   let scope=libraryButtons[0]
   try captureMenu(scope,"\(prefix)-\(theme)-scope-dropdown")
+  try checkScopeInput(scope,theme:theme)
+  let more=find("noteDocumentTitle") as! ModernButton
+  // The actual note editor's title opens immediately and can close through
+  // the input monitor. Inject native events; never move the user's pointer.
+  ModernDropdown.setAnimationAccessibilityOverride(reduceMotion:false,reduceTransparency:false)
+  more.performClick(nil)
+  guard let animated=menuBody(),let animation=animated.layer?.animation(forKey:"dropdown.reveal") else{fatalError("Normal motion reveal not installed immediately")}
+  verify(abs(animation.duration-0.14)<0.001,"Actual presentation animation is 140ms")
+  sendKey(53,body:animated)
+  verify(menuBody()==nil && animated.layer?.animation(forKey:"dropdown.reveal")==nil,"Immediate keyboard dismissal cancels presentation animation")
+  ModernDropdown.setAnimationAccessibilityOverride(reduceMotion:true,reduceTransparency:false)
+  more.performClick(nil)
+  guard let reduced=menuBody(),let reducedWindow=reduced.window else{fatalError("Reduced-motion dropdown not immediately visible")}
+  verify(reduced.layer?.animation(forKey:"dropdown.reveal")==nil,"Reduce Motion skips presentation animation")
+  let dropdownAnchorPoint=more.convert(CGPoint(x:more.bounds.midX,y:more.bounds.midY),to:nil)
+  let toggle=NSEvent.mouseEvent(with:.leftMouseDown,location:dropdownAnchorPoint,modifierFlags:[],timestamp:0,
+    windowNumber:app.window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)!
+  NSApp.sendEvent(toggle);spin()
+  verify(menuBody()==nil && !reducedWindow.isVisible,"Clicking the actual title again dismisses synchronously without reopening")
+  ModernDropdown.setAnimationAccessibilityOverride(reduceMotion:false,reduceTransparency:true)
+  more.performClick(nil)
+  guard let lowTransparency=menuBody() else{fatalError("Reduce Transparency dropdown not immediately visible")}
+  verify(lowTransparency.layer?.animation(forKey:"dropdown.reveal")==nil,"Reduce Transparency also avoids temporary translucency")
+  // The synthetic second window represents a genuine outside target and
+  // does not change note content or invoke a real user app.
+  let outside=NSWindow(contentRect:NSRect(x:40,y:40,width:220,height:160),styleMask:[.titled],backing:.buffered,defer:false)
+  outside.isReleasedWhenClosed=false
+  outside.orderFront(nil)
+  let event=NSEvent.mouseEvent(with:.leftMouseDown,location:CGPoint(x:20,y:20),modifierFlags:[],timestamp:0,
+    windowNumber:outside.windowNumber,context:nil,eventNumber:2,clickCount:1,pressure:1)!
+  NSApp.sendEvent(event);spin()
+  verify(menuBody()==nil,"Native click outside actual note dropdown dismisses")
+  outside.orderOut(nil)
+  app.window.makeKeyAndOrderFront(nil)
+  ModernDropdown.setAnimationAccessibilityOverride(reduceMotion:nil,reduceTransparency:nil)
   let read = find("noteReadingToggle") as! NSButton
   read.performClick(nil);spin(0.5)
   try capture(ws.main.header,"\(prefix)-\(theme)-reading-header.png")
@@ -252,8 +287,8 @@ for theme in ["dark","light"] {
   let settingsRoot=settings.workspaceSettingsView
   verify(ws.isSettingsVisible && settingsWindow===app.window && settingsRoot.window===app.window &&
     settings.window?.isVisible != true && find("noteDocumentTitle")==nil,"Settings occupies the main workspace without a second normal settings window or visible editor")
-  verify(settingsTabs.tabViewItems.count==10 && Set(settingsTabs.tabViewItems.map(\.label))==Set(["Общие","Внешний вид","Редактор и чтение","Библиотека и хранение","Рабочее пространство","Планирование","Виджеты","Сочетания клавиш","Экспорт","Учётная запись"]),
-         "Exactly ten meaningful navigation sections remain; standalone Panels is replaced by Workspace")
+  verify(settingsTabs.tabViewItems.count==9 && Set(settingsTabs.tabViewItems.map(\.label))==Set(["Общие","Внешний вид","Редактор и чтение","Библиотека и хранение","Планирование","Виджеты","Сочетания клавиш","Экспорт","Учётная запись"]),
+         "Exactly nine meaningful navigation sections remain; workspace commands moved to View")
   func settingsAction(_ id:String)->NSButton {
     guard let button=descend(settingsRoot).first(where:{($0.identifier?.rawValue==id || $0.accessibilityIdentifier()==id) && !$0.isHiddenOrHasHiddenAncestor}) as? NSButton,
       button.isEnabled else{fatalError("Missing reachable settings action "+id)}
@@ -264,21 +299,32 @@ for theme in ["dark","light"] {
   try capture(settingsRoot,"\(prefix)-\(theme)-settings-widgets.png")
   settingsAction("settings.section.Оформление").performClick(nil);spin()
   try capture(settingsRoot,"\(prefix)-\(theme)-settings-appearance.png")
-  settingsAction("settings.section.Рабочее пространство").performClick(nil); spin()
-  let workspaceControls=descend(settingsTabs.selectedTabViewItem!.view!)
-  let oldPanelIDs=["sidebar","editor","folders","info","today","board","reminders","fullTools","lock"]
-  verify(oldPanelIDs.allSatisfy { id in workspaceControls.contains{($0 as? NSSwitch)?.identifier?.rawValue==id}},
-    "All earlier panel visibility and placement-lock switches remain in Workspace")
-  let layoutIDs=["settings.layout.save","settings.layout.apply","settings.layout.rename","settings.layout.remove","settings.layout.reset"]
-  verify(layoutIDs.allSatisfy { id in workspaceControls.compactMap{$0 as? NSButton}.contains{ button in
-    (button.identifier?.rawValue==id || button.accessibilityIdentifier()==id) && button.target != nil && button.action != nil
-  } } && workspaceControls.contains{$0.accessibilityLabel()=="Мои раскладки"},
-  "Named layout create, apply, rename, delete and reset remain real registered controls")
-  let layoutPicker=workspaceControls.first{$0.accessibilityIdentifier()=="settings.layout.picker"} as? NSPopUpButton
-  verify(layoutPicker != nil && layoutPicker?.isEnabled==false &&
-    layoutPicker?.titleOfSelectedItem=="Нет сохранённых раскладок",
-    "Unconfigured synthetic library shows an honest disabled layout selection")
-  try capture(settingsRoot,"\(prefix)-\(theme)-settings-workspace.png")
+  let actualPanelMenu=ws.viewMenu.items.first{$0.title=="Панели"}!.submenu!
+  ws.menuNeedsUpdate(actualPanelMenu)
+  let panelCommands=actualPanelMenu.items
+  verify((ws.panelChoices+[("lock","Закрепить расположение панелей")]).allSatisfy{ id,title in
+    panelCommands.contains{($0.representedObject as? String)==id && $0.title==(id=="editor" && ws.standardLayout ? "Фокус на заметке" : title) && $0.target===ws && $0.action==#selector(FloatingWorkspace.togglePanel(_:))}
+  },"Every former panel switch has a real accessible View → Panels menu action")
+  let layoutCommand=ws.viewMenu.items.first{$0.title=="Расположение панелей…"}!
+  verify(NSApp.sendAction(layoutCommand.action!,to:layoutCommand.target,from:layoutCommand),"Real View layout-manager route remains accessible");spin()
+  let manager=NSApp.windows.first{$0.identifier?.rawValue=="workspaceLayoutManager" && $0.isVisible}!
+  func managerControl(_ id:String)->NSView?{descend(manager.contentView!).first{($0.identifier?.rawValue==id || $0.accessibilityIdentifier()==id) && !$0.isHiddenOrHasHiddenAncestor}}
+  verify(managerControl("workspace.layouts.empty") != nil && managerControl("workspace.layouts.save") is NSButton &&
+    managerControl("workspace.layouts.reset") is NSButton && managerControl("workspace.layouts.rowActions.0")==nil,
+    "Empty native manager has only meaningful save/reset controls, no disabled CRUD row")
+  try capture(manager.contentView!,"\(prefix)-\(theme)-settings-workspace.png")
+  manager.performClose(nil);spin()
+  ws.saveLayout(named:"QA Control Audit Fixture") // seed a synthetic row, actual CRUD route proven in SettingsRedesign
+  verify(NSApp.sendAction(layoutCommand.action!,to:layoutCommand.target,from:layoutCommand),"Manager reopens with a stored layout");spin()
+  let rowAction=managerControl("workspace.layouts.rowActions.0") as! NSButton
+  rowAction.performClick(nil);spin()
+  let layoutMenu=menuBody()!
+  verify(Set(dropdownRows(layoutMenu).compactMap{$0.accessibilityLabel()})==Set(["Применить","Переименовать…","Удалить…"]),
+    "Named layout context exposes real Apply/Rename/Delete instead of permanently visible disabled controls")
+  sendKey(53,body:layoutMenu)
+  manager.performClose(nil);spin()
+  verify(ws.deleteLayout(named:"QA Control Audit Fixture"),"Remove synthetic named layout after context route audit")
+  settingsWindow.makeKeyAndOrderFront(nil);spin()
   settingsAction("settings.section.Общие").performClick(nil);spin()
   try capture(settingsRoot,"\(prefix)-\(theme)-settings-general.png")
   let popup = descend(settingsRoot).compactMap { $0 as? ModernPopUpButton }.first {
@@ -350,5 +396,74 @@ for theme in ["dark","light"] {
   ModernSegmentedControl.reduceMotionOverride=nil;ModernSegmentedControl.reduceTransparencyOverride=nil
   material.orderOut(nil)
 }
+// The old hybrid source is an ordinary note. Its context menu cannot
+// expose a text/sketch toggle or a global document-creation command.
+func noteDocuments() -> Set<String> {
+  let iterator = FileManager.default.enumerator(at: fixture, includingPropertiesForKeys: [.isRegularFileKey],
+    options: [.skipsHiddenFiles])!
+  return Set(iterator.compactMap { ($0 as? URL) }.filter { ["md", "markdown", "txt"].contains($0.pathExtension.lowercased()) }.map(\.path))
+}
+// Opening secondary actions must not reintroduce a hybrid mode or global board creation.
+func noBoardCommands(_ body:NSView) {
+  func validate(_ panel:NSView) {
+    verify(!dropdownRows(panel).contains{ let title=$0.accessibilityLabel() ?? ""
+      return title.localizedCaseInsensitiveContains("доску") || title=="Открыть набросок"
+    },"Neither level exposes a text/sketch mode or creates a separate board")
+  }
+  validate(body)
+  guard let more=dropdownRows(body).first(where:{$0.accessibilityLabel()=="Другие действия"}) else { fatalError("Secondary note actions missing") }
+  more.performClick(nil);spin()
+  guard let secondary=menuBody() else { fatalError("Secondary menu failed to open") }
+  validate(secondary)
+  verify(dropdownRows(secondary).contains{$0.accessibilityLabel()=="На полотно дат…"},"The previous date-board action remains reachable")
+  guard let back=dropdownRows(secondary).first(where:{$0.accessibilityLabel()=="Назад"}) else { fatalError("Cannot return to the title commands") }
+  back.performClick(nil);spin()
+}
+app.openNote(canvasNote);spin()
+let existing = noteDocuments()
+let hybridMore=find("noteDocumentTitle") as! ModernButton
+hybridMore.performClick(nil);spin()
+guard let legacyMenu=menuBody() else{fatalError("Missing actual note menu")}
+verify(dropdownRows(legacyMenu).contains(where:{$0.accessibilityLabel()=="Вид текста"}) &&
+  !dropdownRows(legacyMenu).contains(where:{($0.accessibilityLabel() ?? "").localizedCaseInsensitiveContains("доску") || $0.accessibilityLabel()=="Открыть набросок"}) && ws.canvasBoard==nil,
+  "Legacy source is text-only; no dual-mode or global creation action")
+noBoardCommands(legacyMenu)
+sendKey(53,body:legacyMenu)
+verify(noteDocuments()==existing,"Opening and closing the context menu never creates a board")
+app.openNote(first);spin()
+let original=try String(contentsOf:first,encoding:.utf8)
+let beforeCreation = noteDocuments()
+let newMore=find("noteDocumentTitle") as! ModernButton
+newMore.performClick(nil);spin()
+guard let newMenu=menuBody() else{fatalError("Missing actual note menu")}
+verify(!dropdownRows(newMenu).contains(where:{($0.accessibilityLabel() ?? "").localizedCaseInsensitiveContains("доску")}),
+  "New board creation does not belong to a note's context menu")
+noBoardCommands(newMenu)
+try capture(newMenu,"\(prefix)-note-actions-no-board-creation.png")
+sendKey(53,body:newMenu)
+verify(noteDocuments()==beforeCreation,"Showing the note menu creates no documents")
+guard let insertion=NSApp.mainMenu?.item(withTitle:"Вставка")?.submenu,
+  let create=insertion.items.first(where:{$0.action == #selector(NotesApp.showNoteBoardFromMenu)})
+else { fatalError("Missing real global separate-board action") }
+insertion.delegate?.menuNeedsUpdate?(insertion) // Same callback as system menu presentation.
+insertion.update()
+verify(create.title=="Создать отдельную доску…" && create.isEnabled &&
+  NSApp.sendAction(create.action!,to:create.target,from:create),"Explicit global action creates a separate board")
+spin()
+verify(app.currentDocumentKind == .board && app.currentURL != first && ws.canvasBoard?.allowsReturnToNote==false,
+  "Actual global command creates an independent pure board, not a hybrid")
+let preserved=try String(contentsOf:first,encoding:.utf8)
+verify(preserved==original,"Global board creation leaves the source note bytes unchanged")
+verify(noteDocuments().subtracting(beforeCreation).count==1 &&
+  beforeCreation.isSubset(of: noteDocuments()),"Exactly one independent document is added, none removed")
+let afterCreation=noteDocuments()
+insertion.delegate?.menuNeedsUpdate?(insertion)
+insertion.update()
+print("Global board action after creation: \(create.title), kind=\(app.currentDocumentKind)")
+verify(create.title=="Открыть доску" &&
+  NSApp.sendAction(create.action!,to:create.target,from:create),"Existing board remains available through the global command")
+spin()
+verify(noteDocuments()==afterCreation,"Opening an existing board does not create duplicates")
+try capture(ws.host,"\(prefix)-board-created-from-global-action.png")
 app.window.orderOut(nil)
 print("PASS ControlsAudit: \(auditChecks) checks, real before/after geometry, AX radio buttons, keyboard, disabled, Reduce Motion, settings popup")

@@ -2,6 +2,79 @@ import Cocoa
 import QuartzCore
 import WebKit
 
+/// Transient UI focus is not document selection. A single non-consuming
+/// application monitor dismisses control focus on outside pointer clicks;
+/// registered surfaces can dismiss their own temporary inspection state.
+/// Keyboard focus, persistent choices, document and canvas editing remain native.
+@MainActor protocol PointerDismissibleSurface: AnyObject {
+  func pointerDownOutsideSelection(_ event: NSEvent, hit: NSView?)
+}
+
+/// Custom chrome that owns a transient focus decoration, not a document.
+@MainActor protocol TransientPointerFocus: AnyObject {}
+
+@MainActor enum PointerDismissal {
+  private static var monitor: Any?
+  private static let surfaces = NSHashTable<NSView>.weakObjects()
+
+  static func install() {
+    guard monitor == nil else { return }
+    monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { event in
+      MainActor.assumeIsolated { handle(event) }
+      return event
+    }
+  }
+
+  static func register(_ view: NSView & PointerDismissibleSurface) {
+    surfaces.add(view)
+    install()
+  }
+
+  static func contains(_ hit: NSView?, in view: NSView) -> Bool {
+    guard let hit else { return false }
+    return hit === view || hit.isDescendant(of: view)
+  }
+
+  private static func isInteractive(_ hit: NSView?) -> Bool {
+    var current = hit
+    while let view = current {
+      if let field = view as? NSTextField {
+        if field.isEditable || field.isSelectable { return true }
+      } else if view is NSControl || view is NSTextView || view is WKWebView ||
+                  view is NSCollectionView || view is NSTableView || view is NSScroller {
+        return true
+      }
+      current = view.superview
+    }
+    return false
+  }
+
+  static func handle(_ event: NSEvent) {
+    guard let window = event.window, window.isVisible,
+          !(window is NSColorPanel), !(window is NSFontPanel), !(window is NSSavePanel),
+          let content = window.contentView else { return }
+    let location = event.locationInWindow
+    guard content.bounds.contains(content.convert(location, from: nil)) else { return }
+    let hit = content.hitTest(content.superview?.convert(location, from: nil) ?? location)
+    // A field editor belongs to an input control. End it only on a passive
+    // click (normal validation can refuse), never before a formatting action.
+    if let fieldEditor = window.firstResponder as? NSTextView, fieldEditor.isFieldEditor {
+      if !contains(hit, in: fieldEditor), !isInteractive(hit) {
+        _ = window.makeFirstResponder(nil)
+      }
+    } else if let focused = window.firstResponder as? NSView,
+              (focused is NSControl || focused is TransientPointerFocus),
+              focused.window === window, !contains(hit, in: focused) {
+      if window.makeFirstResponder(nil) { focused.needsDisplay = true }
+    }
+    // Weak registrations avoid crawling the whole tree on each click, and
+    // hidden/detached surfaces cannot consume input or mutate their state.
+    for view in surfaces.allObjects where view.window === window && !view.isHiddenOrHasHiddenAncestor {
+      (view as? PointerDismissibleSurface)?.pointerDownOutsideSelection(event, hit: hit)
+    }
+  }
+}
+
 struct HorizontalSwipe {
   var horizontal: CGFloat = 0
   var vertical: CGFloat = 0
@@ -110,116 +183,243 @@ final class QuietContextTable: NSTableView {
   }
 }
 
-/// An overlay thumb only: no native slot, opaque backdrop, or reserved gutter.
-final class SidebarNotesScroller: NSView {
-  private var progress: CGFloat = 0
-  private var proportion: CGFloat = 1
-  private var dragStart: (y: CGFloat, progress: CGFloat)?
-  var onScroll: ((CGFloat) -> Void)?
-  override var isFlipped: Bool { true }
-  override var isOpaque: Bool { false }
-
-  var thumbRect: CGRect {
-    let travel = bounds.height - 4
-    guard travel > 12, proportion < 1 else { return .zero }
-    let height = min(travel - 1, max(24, travel * proportion))
-    return CGRect(x: bounds.maxX - 6, y: 2 + (travel - height) * progress,
-                  width: 2.5, height: height)
+/// A draggable overlay thumb only: no native slot, opaque backdrop, or
+/// reserved gutter. Both axes have the same appearance and hit target.
+final class SidebarNotesScroller: NSView, TransientPointerFocus {
+  enum Axis {case vertical,horizontal}
+  static let thickness:CGFloat=2.5
+  static let hitWidth:CGFloat=12
+  static func refreshAll() {
+    func refresh(_ view:NSView) {
+      if let thumb=view as? SidebarNotesScroller {thumb.needsDisplay=true}
+      for child in view.subviews {refresh(child)}
+    }
+    for window in NSApp.windows {
+      if let content=window.contentView {refresh(content)}
+    }
   }
+  var axis:Axis = .vertical {didSet{configureAccessibility()}}
+  private(set) var progress:CGFloat=0
+  private var proportion:CGFloat=1
+  private var dragStart:(coordinate:CGFloat,progress:CGFloat)?
+  var onScroll:((CGFloat)->Void)?
+  override var isFlipped:Bool {true}
+  override var isOpaque:Bool {false}
+  override var acceptsFirstResponder:Bool {!isHidden && !thumbRect.isEmpty}
+  // Avoid inserting a second tab stop into every list/editor. VoiceOver can
+  // operate it directly; the scrolled content retains normal keyboard scroll.
+  override var canBecomeKeyView:Bool {false}
 
-  func update(progress: CGFloat, proportion: CGFloat) {
-    self.progress = min(1, max(0, progress))
-    self.proportion = min(1, max(0, proportion))
-    isHidden = thumbRect.isEmpty
-    needsDisplay = true
+  override init(frame:NSRect){super.init(frame:frame);configureAccessibility()}
+  required init?(coder:NSCoder){super.init(coder:coder);configureAccessibility()}
+  private func configureAccessibility() {
+    let vertical=axis == .vertical
+    identifier=NSUserInterfaceItemIdentifier(vertical ? "scrollbar.vertical":"scrollbar.horizontal")
+    setAccessibilityIdentifier(identifier?.rawValue)
+    setAccessibilityRole(.scrollBar)
+    setAccessibilityOrientation(vertical ? .vertical:.horizontal)
+    setAccessibilityLabel(vertical ? "Вертикальная прокрутка":"Горизонтальная прокрутка")
+    setAccessibilityMinValue(NSNumber(value:0));setAccessibilityMaxValue(NSNumber(value:1))
   }
-
-  override func draw(_ dirtyRect: NSRect) {
-    let rect = thumbRect
-    guard !rect.isEmpty else { return }
-    ModernPalette.accent.withAlphaComponent(dragStart == nil ? 0.55 : 0.85).setFill()
-    NSBezierPath(roundedRect: rect, xRadius: 1.25, yRadius: 1.25).fill()
+  private var trackLength:CGFloat {(axis == .vertical ? bounds.height:bounds.width)-4}
+  private var thumbLength:CGFloat {
+    let travel=trackLength
+    guard travel>12,proportion<1 else{return 0}
+    return min(travel-1,max(24,travel*proportion))
   }
-
-  override func hitTest(_ point: NSPoint) -> NSView? {
-    guard !isHidden, let parent = superview, !thumbRect.isEmpty else { return nil }
-    let hit = thumbRect.insetBy(dx: -5, dy: -2).intersection(bounds)
-    return hit.contains(convert(point, from: parent)) ? self : nil
+  var thumbRect:CGRect {
+    let length=thumbLength
+    guard length>0 else{return .zero}
+    let start=2+(trackLength-length)*progress
+    if axis == .vertical {
+      return CGRect(x:bounds.maxX-6,y:start,width:Self.thickness,height:length)
+    }
+    return CGRect(x:start,y:bounds.maxY-6,width:length,height:Self.thickness)
   }
-
-  override func mouseDown(with event: NSEvent) {
-    dragStart = (convert(event.locationInWindow, from: nil).y, progress)
-    needsDisplay = true
+  func update(progress:CGFloat,proportion:CGFloat) {
+    let old=self.progress,oldRect=thumbRect
+    self.progress=min(1,max(0,progress));self.proportion=min(1,max(0,proportion))
+    let rect=thumbRect,hidden=rect.isEmpty
+    // Repeated native clip reflections frequently carry identical geometry.
+    // Avoid re-registering accessibility or scheduling layout/display then.
+    if isHidden != hidden {isHidden=hidden;setAccessibilityElement(!hidden)}
+    if oldRect != rect {needsDisplay=true}
+    if abs(old-self.progress)>0.01 && !isHidden {NSAccessibility.post(element:self,notification:.valueChanged)}
   }
-
-  override func mouseDragged(with event: NSEvent) {
-    guard let start = dragStart, !thumbRect.isEmpty else { return }
-    let distance = bounds.height - 4 - thumbRect.height
-    guard distance > 0 else { return }
-    let dy = convert(event.locationInWindow, from: nil).y - start.y
-    onScroll?(min(1, max(0, start.progress + dy / distance)))
+  override func accessibilityValue()->Any? {NSNumber(value:Double(progress))}
+  override func setAccessibilityValue(_ value:Any?) {
+    guard let number=value as? NSNumber,number.doubleValue.isFinite else{return}
+    _=scroll(to:CGFloat(number.doubleValue))
   }
-
-  override func mouseUp(with event: NSEvent) {
-    dragStart = nil
-    needsDisplay = true
+  private var pageStep:CGFloat {min(1,max(0.01,proportion/max(0.001,1-proportion)))}
+  private var arrowStep:CGFloat {max(0.015,pageStep*0.12)}
+  @discardableResult private func scroll(to value:CGFloat)->Bool {
+    guard !isHidden,!thumbRect.isEmpty,let onScroll else{return false}
+    onScroll(min(1,max(0,value)));return true
   }
+  override func accessibilityPerformIncrement()->Bool {scroll(to:progress+arrowStep)}
+  override func accessibilityPerformDecrement()->Bool {scroll(to:progress-arrowStep)}
+  override func keyDown(with event:NSEvent) {
+    switch event.keyCode {
+    case 123 where axis == .horizontal,126 where axis == .vertical:_=scroll(to:progress-arrowStep)
+    case 124 where axis == .horizontal,125 where axis == .vertical:_=scroll(to:progress+arrowStep)
+    case 116:_=scroll(to:progress-pageStep)
+    case 121:_=scroll(to:progress+pageStep)
+    case 115:_=scroll(to:0)
+    case 119:_=scroll(to:1)
+    default:super.keyDown(with:event)
+    }
+  }
+  override func becomeFirstResponder()->Bool {let accepted=super.becomeFirstResponder();needsDisplay=true;return accepted}
+  override func resignFirstResponder()->Bool {let accepted=super.resignFirstResponder();needsDisplay=true;return accepted}
+  override func draw(_ dirtyRect:NSRect) {
+    let rect=thumbRect
+    guard !rect.isEmpty else{return}
+    let engaged=dragStart != nil || window?.firstResponder === self
+    let alpha:CGFloat=ModernPalette.increasedContrast ? (engaged ? 1:0.76):(engaged ? 0.85:0.46)
+    ModernPalette.accent.withAlphaComponent(alpha).setFill()
+    NSBezierPath(roundedRect:rect,xRadius:Self.thickness/2,yRadius:Self.thickness/2).fill()
+  }
+  override func hitTest(_ point:NSPoint)->NSView? {
+    guard !isHidden,let parent=superview,!thumbRect.isEmpty else{return nil}
+    let hit=(axis == .vertical ? thumbRect.insetBy(dx:-5,dy:-2):thumbRect.insetBy(dx:-2,dy:-5)).intersection(bounds)
+    return hit.contains(convert(point,from:parent)) ? self:nil
+  }
+  private func coordinate(_ event:NSEvent)->CGFloat {
+    let point=convert(event.locationInWindow,from:nil)
+    return axis == .vertical ? point.y:point.x
+  }
+  override func mouseDown(with event:NSEvent) {dragStart=(coordinate(event),progress);needsDisplay=true}
+  override func mouseDragged(with event:NSEvent) {
+    guard let start=dragStart,!thumbRect.isEmpty else{return}
+    let distance=trackLength-thumbLength
+    guard distance>0 else{return}
+    _=scroll(to:start.progress+(coordinate(event)-start.coordinate)/distance)
+  }
+  override func mouseUp(with event:NSEvent){dragStart=nil;needsDisplay=true}
+  override func viewDidChangeEffectiveAppearance(){super.viewDidChangeEffectiveAppearance();needsDisplay=true}
+}
 
-  override func viewDidChangeEffectiveAppearance() {
-    super.viewDidChangeEffectiveAppearance()
-    needsDisplay = true
+/// The same thumb geometry can also be attached to a public NSScrollView
+/// supplied by a SwiftUI hosting hierarchy. No private view classes or KVC.
+@MainActor final class OverlayThumbAttachment {
+  let verticalThumb=SidebarNotesScroller(frame:.zero)
+  let horizontalThumb:SidebarNotesScroller = {
+    let thumb=SidebarNotesScroller(frame:.zero);thumb.axis = .horizontal;return thumb
+  }()
+  private weak var scroll: NSScrollView?
+  private weak var observedDocument:NSView?
+  private var savedNativeVertical:Bool?
+  private var savedNativeHorizontal:Bool?
+  private var observers:[NSObjectProtocol]=[]
+  private var updating=false
+  deinit{observers.forEach(NotificationCenter.default.removeObserver)}
+
+  func install(on view:NSScrollView,vertical:Bool=true,horizontal:Bool=false,observeGeometry:Bool=false) {
+    if scroll !== view {detach();scroll=view}
+    if vertical,verticalThumb.superview !== view {
+      savedNativeVertical=view.hasVerticalScroller;view.hasVerticalScroller=false
+      bind(verticalThumb,to:view)
+    }
+    if horizontal,horizontalThumb.superview !== view {
+      savedNativeHorizontal=view.hasHorizontalScroller;view.hasHorizontalScroller=false
+      bind(horizontalThumb,to:view)
+    }
+    if observeGeometry,observers.isEmpty || observedDocument !== view.documentView {watch(view)}
+    update()
+  }
+  private func bind(_ thumb:SidebarNotesScroller,to scroll:NSScrollView) {
+    thumb.isHidden=true
+    thumb.onScroll={[weak scroll,weak thumb] progress in
+      guard let scroll,let thumb else{return}
+      let clip=scroll.contentView,document=clip.documentRect
+      var origin=clip.bounds.origin
+      if thumb.axis == .vertical {
+        let range=max(0,document.height-clip.bounds.height)
+        origin.y=document.minY+(clip.isFlipped ? progress:1-progress)*range
+      } else {
+        let range=max(0,document.width-clip.bounds.width)
+        origin.x=document.minX+progress*range
+      }
+      clip.scroll(to:origin);scroll.reflectScrolledClipView(clip)
+    }
+    scroll.addSubview(thumb,positioned:.above,relativeTo:scroll.contentView)
+  }
+  func detach() {
+    observers.forEach(NotificationCenter.default.removeObserver);observers=[];observedDocument=nil
+    verticalThumb.removeFromSuperview();horizontalThumb.removeFromSuperview()
+    verticalThumb.onScroll=nil;horizontalThumb.onScroll=nil
+    if let scroll {
+      if let savedNativeVertical {scroll.hasVerticalScroller=savedNativeVertical}
+      if let savedNativeHorizontal {scroll.hasHorizontalScroller=savedNativeHorizontal}
+    }
+    savedNativeVertical=nil;savedNativeHorizontal=nil;scroll=nil
+  }
+  private func watch(_ scroll:NSScrollView) {
+    observers.forEach(NotificationCenter.default.removeObserver);observers=[]
+    observedDocument=scroll.documentView
+    let clip=scroll.contentView;clip.postsBoundsChangedNotifications=true;clip.postsFrameChangedNotifications=true
+    scroll.postsFrameChangedNotifications=true;scroll.documentView?.postsFrameChangedNotifications=true
+    var watches:[(Notification.Name,NSView)]=[(NSView.boundsDidChangeNotification,clip),
+      (NSView.frameDidChangeNotification,clip),(NSView.frameDidChangeNotification,scroll)]
+    if let document=scroll.documentView {watches.append((NSView.frameDidChangeNotification,document))}
+    observers=watches.map { name,object in
+      NotificationCenter.default.addObserver(forName:name,object:object,queue:.main){[weak self] _ in
+        MainActor.assumeIsolated{self?.update()}
+      }
+    }
+  }
+  private func place(_ thumb:SidebarNotesScroller,in frame:CGRect) {
+    guard thumb.frame != frame else{return}
+    let resized=thumb.frame.size != frame.size
+    thumb.frame=frame
+    if resized {thumb.needsDisplay=true}
+  }
+  func update() {
+    guard !updating,let scroll else{return};updating=true;defer{updating=false}
+    let vertical=verticalThumb.superview===scroll,horizontal=horizontalThumb.superview===scroll
+    guard vertical || horizontal else{return}
+    // Hosted scroll views may reapply their native indicator during updates.
+    // Suppress it only after our actual replacement has been attached.
+    if vertical && scroll.hasVerticalScroller {scroll.hasVerticalScroller=false}
+    if horizontal && scroll.hasHorizontalScroller {scroll.hasHorizontalScroller=false}
+    let clip=scroll.contentView,viewport=clip.frame,document=clip.documentRect,bounds=clip.bounds
+    let dx=document.width-bounds.width,dy=document.height-bounds.height
+    let showsVertical=vertical && dy>0.5,showsHorizontal=horizontal && dx>0.5
+    let hit=SidebarNotesScroller.hitWidth
+    if vertical {
+      let bottom=showsHorizontal ? hit:0
+      place(verticalThumb,in:CGRect(x:viewport.maxX-hit,y:viewport.minY+(scroll.isFlipped ? 0:bottom),
+        width:hit,height:max(0,viewport.height-bottom)))
+      let offset=showsVertical ? (bounds.minY-document.minY)/dy:0
+      verticalThumb.update(progress:clip.isFlipped ? offset:1-offset,
+        proportion:showsVertical ? bounds.height/max(1,document.height):1)
+    }
+    if horizontal {
+      let right=showsVertical ? hit:0
+      place(horizontalThumb,in:CGRect(x:viewport.minX,y:scroll.isFlipped ? viewport.maxY-hit:viewport.minY,
+        width:max(0,viewport.width-right),height:hit))
+      horizontalThumb.update(progress:showsHorizontal ? (bounds.minX-document.minX)/dx:0,
+        proportion:showsHorizontal ? bounds.width/max(1,document.width):1)
+    }
   }
 }
 
-/// Shared full-width scrolling for the library and Markdown editor.
-class OverlayThumbScrollView: NSScrollView {
-  let thumbHitWidth: CGFloat = 12
-  let overlayThumb = SidebarNotesScroller(frame: .zero)
-
-  func installOverlayThumb() {
-    guard overlayThumb.superview == nil else { return }
-    hasVerticalScroller = false
-    overlayThumb.isHidden = true
-    overlayThumb.onScroll = { [weak self] progress in
-      guard let self else { return }
-      let clip = self.contentView
-      let document = clip.documentRect
-      let range = max(0, document.height - clip.bounds.height)
-      let offset = clip.isFlipped ? progress : 1 - progress
-      clip.scroll(to: CGPoint(x: clip.bounds.minX, y: document.minY + offset * range))
-      self.reflectScrolledClipView(clip)
-    }
-    addSubview(overlayThumb, positioned: .above, relativeTo: contentView)
-    tile()
+/// Shared full-width scrolling for every application-owned native surface.
+class OverlayThumbScrollView:NSScrollView {
+  private let thumbs=OverlayThumbAttachment()
+  let thumbHitWidth=SidebarNotesScroller.hitWidth
+  var overlayThumb:SidebarNotesScroller {thumbs.verticalThumb}
+  var horizontalOverlayThumb:SidebarNotesScroller {thumbs.horizontalThumb}
+  func installOverlayThumb(vertical:Bool=true,horizontal:Bool=false) {
+    thumbs.install(on:self,vertical:vertical,horizontal:horizontal);tile()
   }
-
-  override func reflectScrolledClipView(_ clip: NSClipView) {
+  override func reflectScrolledClipView(_ clip:NSClipView) {
     super.reflectScrolledClipView(clip)
-    guard clip === contentView else { return }
-    updateOverlayThumb()
+    if clip===contentView {updateOverlayThumb()}
   }
-
-  func updateOverlayThumb() {
-    guard overlayThumb.superview === self else { return }
-    let clip = contentView
-    let viewport = clip.frame
-    overlayThumb.frame = CGRect(x: viewport.maxX - thumbHitWidth, y: viewport.minY,
-                                width: thumbHitWidth, height: viewport.height)
-    let document = clip.documentRect
-    let range = document.height - clip.bounds.height
-    if range > 0.5 {
-      let offset = (clip.bounds.minY - document.minY) / range
-      overlayThumb.update(progress: clip.isFlipped ? offset : 1 - offset,
-                          proportion: clip.bounds.height / document.height)
-    } else {
-      overlayThumb.update(progress: 0, proportion: 1)
-    }
-  }
-
-  override func tile() {
-    super.tile()
-    updateOverlayThumb()
-  }
+  func updateOverlayThumb(){thumbs.update()}
+  override func tile(){super.tile();updateOverlayThumb()}
 }
 
 /// Let floating-library rows follow width changes without crowding the thumb.
@@ -338,13 +538,20 @@ final class NotesTextView: NSTextView {
 // Keeps NSPopUpButton's item model and public selection/action API; only the
 // transient menu presentation is replaced.
 final class ModernPopUpButton: NSPopUpButton {
+  /// Settings forms use the selected value's natural footprint, not the
+  /// longest possible choice. Other pop-ups keep their existing geometry.
+  var usesCompactSettingsStyle = false {
+    didSet { invalidateIntrinsicContentSize(); needsDisplay = true }
+  }
   private var hovering = false
   private var hoverTracking: NSTrackingArea?
   private var menuItem: NSMenuItem? {
     guard numberOfItems > 0 else { return nil }
     return pullsDown ? item(at: 0) : selectedItem ?? item(at: 0)
   }
-  private var labelFont: NSFont { font ?? .systemFont(ofSize: 13, weight: .medium) }
+  private var labelFont: NSFont {
+    usesCompactSettingsStyle ? .systemFont(ofSize: 12, weight: .regular) : (font ?? .systemFont(ofSize: 13, weight: .medium))
+  }
   private var displayTitle: String { menuItem?.title ?? "" }
   private var isHovering: Bool { isEnabled && hovering && window?.isKeyWindow == true && NSApp.isActive && (window.map { visibleRect.contains(convert($0.mouseLocationOutsideOfEventStream, from:nil)) } ?? false) }
   override class var defaultFocusRingType: NSFocusRingType { .default }
@@ -354,6 +561,12 @@ final class ModernPopUpButton: NSPopUpButton {
     NSBezierPath(roundedRect: focusRingMaskBounds, xRadius: 7, yRadius: 7).fill()
   }
   override var intrinsicContentSize: NSSize {
+    if usesCompactSettingsStyle {
+      let label = ceil((displayTitle as NSString).size(withAttributes: [.font: labelFont]).width)
+      let icon: CGFloat = menuItem?.image == nil ? 0 : ModernSpacing.icon + ModernSpacing.xs
+      return NSSize(width: min(260, max(ModernSpacing.control,
+        label + icon + 2 * ModernSpacing.sm + ModernSpacing.dense + 10)), height: ModernSpacing.compactControl)
+    }
     let choices = pullsDown ? [displayTitle] : itemArray.map(\.title)
     let ideal = choices.map { ceil(($0 as NSString).size(withAttributes: [.font: labelFont]).width) }.max() ?? 0
     let icon: CGFloat = menuItem?.image == nil ? 0 : ModernSpacing.icon + ModernSpacing.sm
@@ -361,6 +574,15 @@ final class ModernPopUpButton: NSPopUpButton {
       ceil(labelFont.ascender - labelFont.descender + labelFont.leading) + ModernSpacing.md)
     // Width follows content but a file name cannot consume the entire form.
     return NSSize(width: min(320, max(ModernSpacing.compactControl, ideal + icon + ModernSpacing.xxl + 11 + ModernSpacing.sm)), height: height)
+  }
+  private func selectionLayoutChanged() {
+    if usesCompactSettingsStyle { invalidateIntrinsicContentSize(); needsDisplay = true }
+  }
+  override func select(_ item: NSMenuItem?) { super.select(item); selectionLayoutChanged() }
+  override func selectItem(at index: Int) { super.selectItem(at: index); selectionLayoutChanged() }
+  override func selectItem(withTitle title: String) { super.selectItem(withTitle: title); selectionLayoutChanged() }
+  override func selectItem(withTag tag: Int) -> Bool {
+    let result = super.selectItem(withTag: tag); selectionLayoutChanged(); return result
   }
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
@@ -387,13 +609,23 @@ final class ModernPopUpButton: NSPopUpButton {
   override func draw(_ dirtyRect: NSRect) {
     let look = ModernControlColors(self)
     let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7)
-    let backdrop = ModernDropdown.isPresenting(anchoredAt: self) ? look.accent.withAlphaComponent(0.14) : isHovering ? look.hover : isBordered ? look.hover.withAlphaComponent(0.035) : .clear
+    let opened = ModernDropdown.isPresenting(anchoredAt: self)
+    let backdrop = opened ? look.accent.withAlphaComponent(0.14) : isHovering ? look.hover : isBordered ? look.hover.withAlphaComponent(0.035) : .clear
+    if usesCompactSettingsStyle && isBordered {
+      // An opaque, quiet surface. Open state survives the transient menu's
+      // ownership of keyboard focus; hover alone never persists afterward.
+      let base = ModernPalette.opaqueTint(look.hover.withAlphaComponent(0.035), over: look.surface)
+      let fill = opened || isHovering ? ModernPalette.opaqueTint(backdrop, over: base) : base
+      fill.setFill(); outline.fill()
+    } else
     if backdrop.alphaComponent > 0 {
       let fill = ModernPalette.reduceTransparency ? ModernPalette.opaqueTint(backdrop, over: look.surface) : backdrop
       fill.setFill(); outline.fill()
     }
     if isBordered {
-      look.line.setStroke(); outline.lineWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 1 : 0.75; outline.stroke()
+      let stroke = usesCompactSettingsStyle && !ModernPalette.increasedContrast
+        ? look.line.withAlphaComponent(0.82) : look.line
+      stroke.setStroke(); outline.lineWidth = ModernPalette.increasedContrast ? 1 : 0.75; outline.stroke()
     }
     let textColor = isEnabled ? look.text : look.disabled
     let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
@@ -410,9 +642,9 @@ final class ModernPopUpButton: NSPopUpButton {
     let width = min(ceil(size.width), max(0, bounds.width - x - arrowGap - arrowWidth - ModernSpacing.sm))
     if width > 0 { (displayTitle as NSString).draw(in: NSRect(x: x, y: bounds.midY - size.height / 2, width: width, height: size.height), withAttributes: attributes) }
     let chevron = NSBezierPath()
-    let arrowX = x + width + arrowGap
+    let arrowX = usesCompactSettingsStyle ? bounds.maxX - ModernSpacing.sm - arrowWidth : x + width + arrowGap
     let cy = bounds.midY
-    let upward: CGFloat = (isFlipped ? -2 : 2) * (ModernDropdown.isPresenting(anchoredAt: self) ? -1 : 1)
+    let upward: CGFloat = (isFlipped ? -2 : 2) * (opened ? -1 : 1)
     chevron.move(to: NSPoint(x: arrowX + 1, y: cy + upward)); chevron.line(to: NSPoint(x: arrowX + 5, y: cy - upward)); chevron.line(to: NSPoint(x: arrowX + 9, y: cy + upward))
     chevron.lineCapStyle = .round; chevron.lineJoinStyle = .round; chevron.lineWidth = 1.15
     (isEnabled ? look.muted : look.disabled).setStroke(); chevron.stroke()
@@ -478,7 +710,7 @@ final class ModernDropdown: NSObject {
   private var search = ""
   private var lastTyped: TimeInterval = 0
   private let body = DropdownBody()
-  private let scroll = NSScrollView()
+  private let scroll = OverlayThumbScrollView()
   private let document = DropdownBody()
   private var localMonitor: Any?
 
@@ -540,7 +772,6 @@ final class ModernDropdown: NSObject {
     body.frame.size=size
     panel.setFrame(positioned.frame,display:panel.isVisible)
     scroll.frame=body.bounds.insetBy(dx:1,dy:1)
-    scroll.hasVerticalScroller = desired.height > size.height
     form.contentViewController?.view.frame.size=NSSize(width:max(1,size.width-2),height:max(1,desired.height-2))
     panel.invalidateShadow()
   }
@@ -568,9 +799,8 @@ final class ModernDropdown: NSObject {
     body.handleKey = { [weak self] in self?.key($0) == true }
     scroll.drawsBackground = false
     scroll.borderType = .noBorder
-    scroll.scrollerStyle = .overlay
-    scroll.autohidesScrollers = true
     scroll.documentView = document
+    scroll.installOverlayThumb()
     document.setAccessibilityElement(false)
     body.addSubview(scroll)
     panel.contentView = body
@@ -754,7 +984,6 @@ final class ModernDropdown: NSObject {
     panel.setFrame(positioned.frame, display: panel.isVisible)
     if panel.isVisible { panel.invalidateShadow() }
     scroll.frame = NSRect(x: ModernSpacing.menuInset, y: ModernSpacing.menuInset, width: width - 2 * ModernSpacing.menuInset, height: height - 2 * ModernSpacing.menuInset)
-    scroll.hasVerticalScroller = y > height - 2 * ModernSpacing.menuInset
     document.frame = NSRect(x: 0, y: 0, width: width - 2 * ModernSpacing.menuInset, height: y)
     scroll.contentView.scroll(to: .zero)
     scroll.reflectScrolledClipView(scroll.contentView)
@@ -962,8 +1191,8 @@ private final class DropdownBody: NSView {
     let look = DropdownLook(effectiveAppearance)
     look.surface.setFill()
     panel.fill()
-    look.line.withAlphaComponent(NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 1 : 0.82).setStroke()
-    panel.lineWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 1 : 0.75
+    look.line.withAlphaComponent(ModernPalette.increasedContrast ? 1 : 0.82).setStroke()
+    panel.lineWidth = ModernPalette.increasedContrast ? 1 : 0.75
     panel.stroke()
   }
   override func keyDown(with event: NSEvent) {
@@ -1033,7 +1262,7 @@ private final class DropdownRow: NSButton {
     }
     if hasMenuFocus && isEnabled {
       look.accent.setStroke()
-      selectionShape.lineWidth = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 2 : 1
+      selectionShape.lineWidth = ModernPalette.increasedContrast ? 2 : 1
       selectionShape.stroke()
     }
     let color = isEnabled ? look.text : look.muted

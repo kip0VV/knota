@@ -18,7 +18,8 @@ cp "$project_root/Resources/markdown-it.min.js" "$project_root/Resources/markdow
   "$project_root/Resources/note-colors.js" "$test_app/Contents/Resources/"
 source_files=()
 while IFS= read -r -d '' source_file; do source_files+=("$source_file"); done < <(find "$project_root/Sources" -name '*.swift' ! -name main.swift -print0)
-xcrun swiftc -swift-version 5 "${source_files[@]}" "$project_root/Tests/NoteLinks/main.swift" \
+source "$project_root/scripts/qa-native-build.sh"
+qa_swiftc "$project_root" -swift-version 5 "${source_files[@]}" "$project_root/Tests/NoteLinks/main.swift" \
   -framework Cocoa -framework WebKit -framework JavaScriptCore -framework QuartzCore -framework Carbon -framework UserNotifications \
   -framework CoreML -framework EventKit -o "$test_app/Contents/MacOS/NoteLinksTests"
 "$test_app/Contents/MacOS/NoteLinksTests" 2>&1 | tee "$project_root/build/note-links-test-result.txt"

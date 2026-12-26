@@ -253,6 +253,10 @@ func testProfilePage() throws {
   try ok("photo removal restores initials and cleans managed copy", cleared.page.avatarMode == .initials &&
     cleared.page.photoID == nil && (try avatarFiles().isEmpty) && (try store.photoData(for:cleared))==nil)
   try ok("source photo remains untouched",fm.fileExists(atPath:photoURL.path))
+  for accent in ["olive", "sand", "rose", "mauve", "slate", "steel", "lilac"] {
+    let themed=try store.update(id:cleared.id) { $0.accent=accent }
+    try ok("approved palette persists "+accent, try store.load()==themed && themed.accent==accent && themed.page==cleared.page)
+  }
 }
 do { try test(); try testProfilePage(); print("LOCAL PROFILE PASS \(checks)") }
 catch { fputs("FAIL \(error)\n",stderr); exit(1) }

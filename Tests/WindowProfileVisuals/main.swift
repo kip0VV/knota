@@ -200,11 +200,10 @@ func driveProfileCreation(allowAttachment:Bool)->Bool {
     }
     let controls=surfaces(modal).compactMap{$0 as? NSButton}
     if !createdDialog,let create=controls.first(where:{$0.title=="Создать и подключить"}),let action=create.action,
-       let name=surfaces(modal).compactMap({$0 as? NSTextField}).first(where:{$0.accessibilityLabel()=="Имя профиля"}),
-       let avatar=surfaces(modal).compactMap({$0 as? NSPopUpButton}).first(where:{$0.accessibilityLabel()=="Аватар профиля"}) {
+       let name=surfaces(modal).compactMap({$0 as? NSTextField}).first(where:{$0.accessibilityLabel()=="Имя профиля"}) {
+      check(!surfaces(modal).contains{$0.accessibilityIdentifier()=="profileAvatar"},"First-use form no longer asks for obsolete symbol/color/shape")
       name.stringValue="Учебный профиль";name.currentEditor()?.string="Учебный профиль"
-      avatar.selectItem(withTitle:"Лист")
-      modal.makeFirstResponder(avatar)
+      modal.makeFirstResponder(nil)
       if allowAttachment{capture(modal,"13-first-profile")}
       createdDialog=true
       print("PROFILE MODAL ACTION",create.title,"elapsed",now-modalStarted)
@@ -240,8 +239,8 @@ check(try profileStore.load()==nil && !fm.fileExists(atPath:profileStore.backupD
 check(try originals.allSatisfy{try Data(contentsOf:$0.0)==$0.1},"Cancellation keeps every original Markdown byte")
 require(driveProfileCreation(allowAttachment:true),"Separate real profile form and migration confirmation were accepted")
 guard let seededProfile=try profileStore.load() else{fatalError("No profile after first-use dialog")}
-check(seededProfile.displayName=="Учебный профиль" && seededProfile.avatar=="leaf.fill" && !seededProfile.lockEnabled,
-      "Native first-use dialog persists the actual name/avatar, no password or server")
+check(seededProfile.displayName=="Учебный профиль" && seededProfile.avatar==LocalProfile.avatars[0] && !seededProfile.lockEnabled,
+      "Native first-use dialog persists actual name and compatible default avatar metadata, no password or server")
 if case .owned = try profileStore.binding(at:root,profileID:seededProfile.id){
   check(true,"Actual attachment owns the original existing library")
 }else{check(false,"Actual attached-library owner matches persisted profile")}
@@ -354,8 +353,8 @@ let tabs=settingsController.workspaceTabs!
 check(ws.isSettingsVisible && sw===w && settingsRoot.window===w && settingsController.window?.isVisible != true &&
   find("noteDocumentTitle",w)==nil && find("libraryScopePicker",w)==nil,
   "Ordinary Settings occupies the original main window, covers both workspace panels and creates no separate window")
-check(tabs.tabViewItems.count==10 && Set(tabs.tabViewItems.map(\.label))==Set(["Общие","Внешний вид","Редактор и чтение","Библиотека и хранение","Рабочее пространство","Планирование","Виджеты","Сочетания клавиш","Экспорт","Учётная запись"]),
-      "Actual Settings contains ten specific sections and no legacy Panels item")
+check(tabs.tabViewItems.count==9 && Set(tabs.tabViewItems.map(\.label))==Set(["Общие","Внешний вид","Редактор и чтение","Библиотека и хранение","Планирование","Виджеты","Сочетания клавиш","Экспорт","Учётная запись"]),
+      "Actual Settings contains nine specific sections without the removed workspace page")
 settingsRoot.layoutSubtreeIfNeeded()
 if let back=button("settings.returnToApp",w), let generalButton=button("settings.section.Общие",w) {
   let bounds=settingsRoot.bounds, backRect=back.convert(back.bounds,to:settingsRoot), navRect=generalButton.convert(generalButton.bounds,to:settingsRoot)
@@ -366,11 +365,19 @@ if let back=button("settings.returnToApp",w), let generalButton=button("settings
   check(tabsRect.width>400 && tabsRect.height>400 && bounds.contains(tabsRect),
         "Embedded settings content occupies a real visible content area")
 } else {check(false,"Visible settings Back and General button")}
-require(click("settings.section.Рабочее пространство",w),"Workspace settings navigation")
-let workspaceControls=descendants(tabs.selectedTabViewItem!.view!)
-check(["sidebar","editor","folders","info","today","board","reminders","fullTools","lock"].allSatisfy{ id in
-    workspaceControls.contains{($0 as? NSSwitch)?.identifier?.rawValue==id}
-  },"Former Panels settings really remain in Workspace")
+let panelMenu=ws.viewMenu.items.first{$0.title=="Панели"}!.submenu!
+  ws.menuNeedsUpdate(panelMenu)
+check((ws.panelChoices+[("lock","Закрепить расположение панелей")]).allSatisfy{ id,title in
+  panelMenu.items.contains{($0.representedObject as? String)==id && $0.title==(id=="editor" && ws.standardLayout ? "Фокус на заметке" : title) && $0.target===ws && $0.action==#selector(FloatingWorkspace.togglePanel(_:))}
+},"Former Panels really remain accessible from View → Panels")
+let layoutCommand=ws.viewMenu.items.first{$0.title=="Расположение панелей…"}!
+require(NSApp.sendAction(layoutCommand.action!,to:layoutCommand.target,from:layoutCommand),"Actual View layout manager route")
+spin()
+if let manager=NSApp.windows.first(where:{$0.identifier?.rawValue=="workspaceLayoutManager" && $0.isVisible}) {
+  check(button("workspace.layouts.save",manager) != nil && button("workspace.layouts.reset",manager) != nil,
+        "Real layout manager contains Save/Reset rather than a heavy workspace page")
+  captureSheet(manager,"09-layout-manager");manager.performClose(nil);w.makeKeyAndOrderFront(nil);spin()
+} else {check(false,"Visible actual layout manager")}
 require(click("settings.section.Оформление",w),"Appearance settings navigation")
 captureSheet(sw,"09-appearance-settings")
 // Real settings picker, fresh persisted profile and actual editor that will

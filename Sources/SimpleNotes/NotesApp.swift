@@ -13,7 +13,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
   var profileStore: LocalProfileStore?
   var profileAuthenticationOverride: ProfileSecurityAuthenticating?
   var localProfile: LocalProfile?
-  var profileFooterAvatarCache: (id: UUID, revision: Int, image: NSImage)?
+  var profileFooterAvatarCache: (id: UUID, revision: Int, accentKey: String, image: NSImage)?
   var profileSecurity: ProfileSecurityController?
   var profileAccessBlocked = false
   var profileSetupBusy = false
@@ -176,7 +176,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
   var menuVisible = true
   var savedSidebarWidth: CGFloat = 280
   let outline = SnapOutline()
-  let previewContainer = NSView()
+  let previewContainer = MarkdownPreviewContainer()
   var preview: WKWebView?
   var previewReady = false
   var previewRenderWork: DispatchWorkItem?
@@ -303,7 +303,11 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
   let editor = NotesTextView()
   let status = NSTextField(labelWithString: "Готово")
 
+  private var contrastObserver: NSObjectProtocol?
+  var contrastRefreshPending = false
+
   deinit {
+    if let contrastObserver { NSWorkspace.shared.notificationCenter.removeObserver(contrastObserver) }
     previewRenderWork?.cancel()
     previewStatusWork?.cancel()
     saveFeedbackWork?.cancel()
@@ -317,6 +321,17 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
 
   func applicationDidFinishLaunching(_ notification: Notification) {
     NSApp.setActivationPolicy(.regular)
+    PointerDismissal.install()
+    contrastObserver = NSWorkspace.shared.notificationCenter.addObserver(
+      forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        guard self.startupComplete, !self.profileAccessBlocked else { self.contrastRefreshPending=true; return }
+        self.contrastRefreshPending=false
+        self.applyTheme()
+      }
+    }
     beginProfileStartup()
   }
 
@@ -605,6 +620,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
     prepareQuickNoteService()
     startExternalNoteUpdates()
     startupComplete = true
+    contrastRefreshPending = false
     publishDateWidgets()
     if let menu = NSApp.mainMenu, let initialView = menu.items.first(where: { $0.submenu?.title == "Вид" }) {
       menu.removeItem(initialView)
@@ -990,6 +1006,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
     connectionsMapController?.applyTheme(owner: window)
     homeView?.refreshAppearance()
     refreshHomeIfVisible(forceSketchRefresh: true)
+    SidebarNotesScroller.refreshAll()
     // Row attributed colors are resolved on creation; never leave old-theme
     // text visible while an indexed refresh is still running.
     if nativeLibraryRowsActive { applySearch() }

@@ -223,7 +223,7 @@ final class ConnectionsChoicePopup: NSViewController, NSSearchFieldDelegate,
     table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle; table.dataSource=self; table.delegate=self
     table.target=self; table.action=#selector(clicked); table.backgroundColor=ModernPalette.surface
     table.identifier=NSUserInterfaceItemIdentifier("connectionsChoiceResults"); table.setAccessibilityLabel("Результаты поиска")
-    let scroll=NSScrollView(); scroll.documentView=table; scroll.drawsBackground=false; scroll.hasVerticalScroller=true; scroll.autohidesScrollers=true
+    let scroll=OverlayThumbScrollView(); scroll.documentView=table; scroll.drawsBackground=false; scroll.installOverlayThumb()
     feedback.font = .systemFont(ofSize:11); feedback.textColor=ModernPalette.muted
     let add=ModernButton(title:newTitle ?? "",target:self,action:#selector(newClicked)); add.role = .secondary
     add.identifier=NSUserInterfaceItemIdentifier("connectionsChoiceNew"); add.setAccessibilityLabel(newTitle ?? "Создать")

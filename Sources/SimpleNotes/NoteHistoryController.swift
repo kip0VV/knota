@@ -23,18 +23,16 @@ final class NoteHistoryController: NSWindowController, NSTableViewDataSource, NS
     formatter.dateStyle = .medium
     formatter.timeStyle = .medium
     let content = window.contentView!
-    let list = NSScrollView()
-    list.hasVerticalScroller = true
-    list.documentView = table
+    let list = OverlayThumbScrollView()
+    list.documentView = table;list.installOverlayThumb()
     table.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("version")))
     table.headerView = nil
     table.rowHeight = 52
     table.dataSource = self
     table.delegate = self
     table.setAccessibilityLabel("Сохранённые версии, сначала новые")
-    let preview = NSScrollView()
-    preview.hasVerticalScroller = true
-    preview.documentView = diff
+    let preview = OverlayThumbScrollView()
+    preview.documentView = diff;preview.installOverlayThumb()
     diff.isEditable = false
     diff.isRichText = true
     diff.isVerticallyResizable = true

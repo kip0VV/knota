@@ -82,8 +82,7 @@ final class NoteCalendarEditor: NSWindowController {
     let caption = NSTextField(labelWithString: "Описание события")
     caption.font = .systemFont(ofSize: 12, weight: .medium)
     stack.addArrangedSubview(caption)
-    let scroll = NSScrollView()
-    scroll.hasVerticalScroller = true
+    let scroll = OverlayThumbScrollView()
     scroll.borderType = .bezelBorder
     textPreview.isEditable = false
     textPreview.isRichText = false
@@ -93,7 +92,7 @@ final class NoteCalendarEditor: NSWindowController {
     textPreview.autoresizingMask = [.width]
     textPreview.isVerticallyResizable = true
     textPreview.textContainer?.widthTracksTextView = true
-    scroll.documentView = textPreview
+    scroll.documentView = textPreview;scroll.installOverlayThumb()
     stack.addArrangedSubview(scroll)
     scroll.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
     scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 120).isActive = true

@@ -1,7 +1,7 @@
 import Cocoa
 import UniformTypeIdentifiers
 
-final class CanvasSideButtonRecorder: NSView {
+final class CanvasSideButtonRecorder: NSView, TransientPointerFocus {
   private let caption = NSTextField(labelWithString: "")
   var onCapture: ((String) -> Void)?
   private(set) var mouseBinding: String? {
@@ -47,16 +47,36 @@ final class CanvasSideButtonRecorder: NSView {
   }
 }
 
+/// Observe macOS appearance at the actual mounted settings host. System
+/// mode inherits changes from AppKit, including while Settings is open.
+@MainActor private final class SettingsThemeHostView: NSView {
+  var onEffectiveAppearanceChange: (() -> Void)?
+  override func viewDidChangeEffectiveAppearance() {
+    super.viewDidChangeEffectiveAppearance()
+    onEffectiveAppearanceChange?()
+  }
+
+  override func viewDidMoveToWindow() {
+    super.viewDidMoveToWindow()
+    if window != nil { PointerDismissal.install() }
+  }
+
+}
+
 final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTabViewDelegate {
   /// One settings hierarchy, hosted by the application's main workspace.
   /// A window is allocated only for callers with no usable main host.
-  let workspaceSettingsView = NSView(frame: NSRect(x:0,y:0,width:900,height:650))
+  let workspaceSettingsView: NSView = SettingsThemeHostView(frame: NSRect(x:0,y:0,width:900,height:650))
+  private var lastRenderedDark: Bool?
+  private var systemAppearanceRefreshScheduled = false
   var onReturn: (() -> Void)?
   var presentingWindow: NSWindow? { workspaceSettingsView.window ?? window }
   let navigation = SettingsNavigationView(frame: .zero)
+  private let contentPane = SettingsContentPane(frame: .zero)
   private var visitedSettingsSections: Set<String> = []
   @objc private func returnToApp() { close() }
   override func close() {
+    cancelAppearancePicker()
     if let onReturn { onReturn() }
     else { super.close() }
   }
@@ -89,14 +109,34 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
   func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
     guard let item = tabViewItem, let id = item.identifier as? String else { return }
     navigation.selectSection(id)
-    if workspaceSettingsView.window != nil, visitedSettingsSections.insert(id).inserted,
-      let page = item.view as? SettingsPageScrollView {
-      page.scrollToTop()
+    if let page = item.view as? SettingsPageScrollView {
+      // A detached page never gets to carry stale static text onto the screen.
+      page.refreshChromeContrast()
+      if workspaceSettingsView.window != nil, visitedSettingsSections.insert(id).inserted {
+        page.scrollToTop()
+      }
+    }
+  }
+  private func scheduleSystemAppearanceRefresh() {
+    guard !systemAppearanceRefreshScheduled else { return }
+    systemAppearanceRefreshScheduled = true
+    // During explicit theme selection the existing applyTheme() is already
+    // updating the workspace. Defer to the next event and recheck the rendered
+    // palette to avoid re-entering that pipeline or causing an infinite loop.
+    DispatchQueue.main.async { [weak self] in
+      guard let self else { return }
+      self.systemAppearanceRefreshScheduled = false
+      guard self.workspaceSettingsView.window?.isVisible == true,
+            self.app.startupComplete, !self.app.profileAccessBlocked,
+            (self.app.defaults.string(forKey: "appearance") ?? "system") == "system",
+            self.lastRenderedDark != ModernPalette.dark else { return }
+      self.app.applyTheme()
     }
   }
   unowned let app: NotesApp
   let widgetEnabled = NSSwitch()
   private let refreshWidgets = ModernButton(title: "Обновить виджеты", target: nil, action: nil)
+  private weak var widgetRefreshRow: SettingsFormRow?
   private let widgetStatus = NSTextField(wrappingLabelWithString: "")
   let calendarIntegration = NSSwitch()
   let calendarStatus = NSTextField(wrappingLabelWithString: "")
@@ -107,26 +147,29 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
   var workspaceTabs: NSTabView?
   let theme = ModernPopUpButton(frame: .zero, pullsDown: false)
   private let accentChoice = ModernPopUpButton(frame: .zero, pullsDown: false)
-  private let accentWell = NSColorWell()
+  private let customAccentButton = ModernButton(title: "Изменить…", target: nil, action: nil)
+  private var appearancePicker: SettingsAppearancePickerController?
   private let accentError = NSTextField(wrappingLabelWithString: "")
   private lazy var profileData = SettingsProfileData(app: app)
-  private let contrastValue = NSTextField(labelWithString: "")
+  private var toneCaptions: [NSTextField] = []
+  private let contrastChoice = ModernSegmentedControl(frame: .zero)
+  private let appearancePreview = SettingsAppearanceNotePreview(frame:.zero)
+  private var appearanceTopGroup: SettingsAppearanceTopGroup?
+  private var accentSwatches: [SettingsAccentSwatch] = []
+  private let appearanceNoteFontValue = NSTextField(labelWithString: "")
+  private let appearanceReset = NSButton(title: "Вернуть стандартное оформление", target: nil, action: nil)
   private let accentAvailability = NSTextField(wrappingLabelWithString: "")
   private let notificationStatus = NSTextField(wrappingLabelWithString: "")
   private let widgetPrivacyLabel = NSTextField(wrappingLabelWithString: "")
-  private let profileName = NSTextField(labelWithString: "")
-  private let profilePicture = NSImageView()
-  private let profileBio = NSTextField(wrappingLabelWithString: "")
-  private let profileStatus = NSTextField(labelWithString: "")
-  private let profileEdit = ModernButton(title: "Изменить профиль…", target: nil, action: nil)
-  private let profilePageLink = ModernButton(title: "Открыть профиль", target: nil, action: nil)
+  private let profileRow = SettingsProfileRow(frame: .zero)
+  private let profileIdentityHint = NSTextField(wrappingLabelWithString: "")
   private let profileLockButton = ModernButton(title: "Заблокировать", target: nil, action: nil)
   private let profileProtection = NSSwitch()
   private let profileAutoLockChoice = ModernPopUpButton(frame: .zero, pullsDown: false)
   private let profilePrivacy = NSTextField(wrappingLabelWithString: "")
-  private let profileAutoLock = NSTextField(wrappingLabelWithString: "")
+  private weak var profileAutoLockRow: SettingsFormRow?
+  private weak var profileManualLockRow: SettingsFormRow?
   private let profileAccessError = NSTextField(wrappingLabelWithString: "")
-  private let profileWidgetPrivacy = NSTextField(wrappingLabelWithString: "")
   // New private UI members. Existing keys, actions, and persisted values remain unchanged.
   private let editorFontValue = NSTextField(wrappingLabelWithString: "")
   private let editorTextSample = NSTextField(wrappingLabelWithString: "Так выглядит текст заметки. Пример текста для чтения и редактирования.")
@@ -142,6 +185,9 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     let fontTitle = style == nil ? "Системный" : baseFont.displayName ?? baseFont.fontName
     editorFontValue.stringValue = fontTitle + " · " + points.formatted(.number.precision(.fractionLength(0...1))) + " пт"
     editorFontValue.toolTip = editorFontValue.stringValue
+    appearanceNoteFontValue.stringValue = editorFontValue.stringValue
+    appearanceNoteFontValue.toolTip = appearanceNoteFontValue.stringValue
+    appearancePreview.update(from: app)
     // A real native text sample with the same effective NSFont/colors as TextKit,
     // not a simulated markup screenshot or an editable/authoring control.
     editorTextSample.font = app.editor.font ?? .systemFont(ofSize: 16 * app.noteZoom)
@@ -174,11 +220,6 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     refreshEditorPresentation()
   }
 
-  private var observingColorPanel=false
-  @objc private func colorPanelClosed(_ notification: Notification) {
-    // NSColorPanel has no OK/Cancel. If no new color was sent, restore the actual stored choice.
-    refreshAccent()
-  }
   private func openSettingsSection(_ id: String) {
     _ = navigation.consumeSearchEscape()
     workspaceTabs?.selectTabViewItem(withIdentifier: id)
@@ -190,9 +231,7 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
   func showAppearance() {
     openSettingsSection("Оформление")
   }
-  func showWorkspaceSettings() {
-    openSettingsSection("Рабочее пространство")
-  }
+  func showWorkspaceSettings() { _ = app.floatingWorkspace?.openWorkspaceLayoutManager() }
   func focusWorkspaceSettings() {
     if let tabs = workspaceTabs { tabView(tabs, didSelect: tabs.selectedTabViewItem) }
     // Opening Settings is not a keyboard selection of the first row. Keep
@@ -207,49 +246,86 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     let profile = app.localProfileFooter
     navigation.setProfile(name: profile?.name, avatar: profile?.avatar, canCreate: app.canCreateLocalProfile)
     navigation.refreshStyle()
+    // The Account row and sidebar share the live identity raster. An accent
+    // or theme update must replace both even if Account isn't selected.
+    refreshAccountIdentity()
   }
   private func refreshAccent() {
     let value = ModernPalette.profileAccentChoice
     let option = value.hasPrefix("#") ? "custom" : value
     accentChoice.selectItem(at: ModernPalette.accentOptions.firstIndex { $0.0 == option } ?? 0)
-    accentWell.isHidden = option != "custom"
-    if option == "custom", let c=EditorStyle.color(value) { accentWell.color=c }
+    customAccentButton.isHidden = option != "custom"
+    customAccentButton.title = option == "custom" ? value + "…" : "Изменить…"
     let available = profileData.canEditProfile && app.localProfile != nil
-    accentChoice.isEnabled = available; accentWell.isEnabled = available
+    accentChoice.isEnabled = available; customAccentButton.isEnabled = available
+    for swatch in accentSwatches {
+      swatch.state = swatch.key == option ? .on : .off
+      swatch.isEnabled = available; swatch.needsDisplay = true
+    }
     accentAvailability.stringValue = available ? "" : "Создай локальный профиль, чтобы сохранять свой акцент."
-    accentAvailability.isHidden = available
+    setAccountCaption(accentAvailability,visible:!available)
   }
   @objc private func changeAccent(_ sender: NSControl) {
     guard ModernPalette.accentOptions.indices.contains(accentChoice.indexOfSelectedItem) else { return }
-    var value = ModernPalette.accentOptions[accentChoice.indexOfSelectedItem].0
+    let value = ModernPalette.accentOptions[accentChoice.indexOfSelectedItem].0
     if value == "custom" {
-      if sender === accentChoice {
-        // Start from the current color; merely cancelling the native panel does
-        // not arbitrarily pick a new hue.
-        accentWell.color = ModernPalette.accent
-        accentWell.isHidden = false
-        if !observingColorPanel {
-          observingColorPanel=true
-          NotificationCenter.default.addObserver(self,selector:#selector(colorPanelClosed(_:)),name:NSWindow.willCloseNotification,object:NSColorPanel.shared)
-        }
-        accentWell.activate(true)
-        return
-      }
-      guard let hex=ModernPalette.rgbHex(accentWell.color) else {
-        accentError.stringValue="Для акцента нужен сплошной цвет."; accentError.isHidden=false
-        refreshAccent(); return
-      }
-      value=hex
-    } else { accentWell.deactivate() }
+      // Selecting the custom option only opens a draft. The displayed
+      // choice remains the persisted one until explicit Apply succeeds.
+      refreshAccent()
+      openCustomAccentPicker()
+      return
+    }
     do {
       try app.setProfileAccent(value)
-      accentError.stringValue=""; accentError.isHidden=true
+      accentError.stringValue=""; setAccountCaption(accentError,visible:false)
     } catch {
       accentError.stringValue="Цвет не сохранён: " + error.localizedDescription
-      accentError.isHidden=false
+      setAccountCaption(accentError,visible:true)
     }
     refreshAccent()
   }
+  private func presentAppearancePicker(_ picker: SettingsAppearancePickerController) {
+    guard appearancePicker == nil, let owner = presentingWindow else { return }
+    appearancePicker = picker
+    picker.onDismiss = { [weak self, weak picker] in
+      guard let self, self.appearancePicker === picker else { return }
+      self.appearancePicker = nil
+      self.refreshAccent()
+      self.refreshEditorPresentation()
+    }
+    if !picker.present(on: owner) { appearancePicker = nil }
+  }
+  /// Cancel synchronously before leaving Settings or locking the profile.
+  /// Return the exact sheet so the lock coordinator can distinguish its
+  /// asynchronous dismissal animation from an unrelated external modal.
+  @discardableResult func cancelAppearancePicker() -> NSWindow? {
+    let sheet = appearancePicker?.window
+    appearancePicker?.dismiss()
+    appearancePicker = nil
+    return sheet
+  }
+  @objc private func openCustomAccentPicker() {
+    guard app.allowProfileContent(), profileData.canEditProfile, let profile = app.localProfile,
+          appearancePicker == nil else { return }
+    let original = profile.accent.hasPrefix("#") ? profile.accent : (ModernPalette.rgbHex(ModernPalette.accent) ?? "#9A85E8")
+    let picker = SettingsAccentPickerController(initialHex: original) { [weak self] value in
+      guard let self, self.app.allowProfileContent(), self.profileData.canEditProfile,
+            let current = self.app.localProfile, current.id == profile.id, current.accent == profile.accent else {
+        throw SettingsAppearanceCommitError(message: "Акцент изменился. Закрой выбор и открой его заново.")
+      }
+      try self.app.setProfileAccent(value)
+      self.accentError.stringValue = ""
+      self.setAccountCaption(self.accentError, visible: false)
+    }
+    presentAppearancePicker(picker)
+  }
+  @objc private func pickAccentSwatch(_ sender: SettingsAccentSwatch) {
+    guard let index = ModernPalette.accentOptions.firstIndex(where:{ $0.0 == sender.key }) else { return }
+    accentChoice.selectItem(at:index)
+    changeAccent(accentChoice)
+    refreshAccent()
+  }
+
   private var previews: [NSButton] = []
   @objc private func pickTheme(_ sender: NSButton) {
     theme.selectItem(at: sender.tag)
@@ -257,47 +333,77 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     refresh()
   }
   private func themePreview(_ index: Int) -> NSButton {
-    let button = NSButton(title: ["Система", "Светлая", "Тёмная"][index], target: self, action: #selector(pickTheme(_:)))
-    button.tag = index
-    button.setButtonType(.pushOnPushOff)
-    button.setAccessibilityLabel("Тема: " + button.title)
+    let labels = ["Системная", "Светлая", "Тёмная"]
+    let button = NSButton(title:labels[index], target:self, action:#selector(pickTheme(_:)))
+    button.tag=index; button.setButtonType(.pushOnPushOff)
+    button.setAccessibilityLabel("Тема: " + labels[index])
     button.setAccessibilityIdentifier("settings.appearance.\(index)")
-    button.isBordered = false
-    button.imagePosition = .imageAbove
-    button.font = .systemFont(ofSize: 11, weight: .medium)
-    button.wantsLayer = true
-    button.layer?.cornerRadius = 10
-    button.layer?.borderWidth = 1.5
-    button.image = NSImage(size: NSSize(width: 92, height: 52), flipped: true) { rect in
-      let accent = ModernPalette.color("#9985D1")
-      func miniature(dark: Bool) {
-        (dark ? ModernPalette.color("#17161D") : NSColor.white).setFill()
-        NSBezierPath(roundedRect: rect.insetBy(dx: 2, dy: 3), xRadius: 5, yRadius: 5).fill()
-        accent.withAlphaComponent(dark ? 0.26 : 0.20).setFill()
-        NSBezierPath(roundedRect: NSRect(x: 6, y: 7, width: 22, height: 38), xRadius: 3, yRadius: 3).fill()
-        for (line, length) in [39, 49, 30].enumerated() {
-          accent.withAlphaComponent(line == 0 ? 1 : 0.55).setFill()
-          NSRect(x: 34, y: 12 + line * 7, width: length, height: 3).fill()
-        }
-      }
-      if index == 0 {
-        // The system choice visibly represents both appearances, not a
-        // duplicate of whichever appearance is currently active.
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(rect: NSRect(x: rect.minX, y: rect.minY, width: rect.width / 2, height: rect.height)).addClip()
-        miniature(dark: false)
-        NSGraphicsContext.restoreGraphicsState()
-        NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(rect: NSRect(x: rect.midX, y: rect.minY, width: rect.width / 2, height: rect.height)).addClip()
-        miniature(dark: true)
-        NSGraphicsContext.restoreGraphicsState()
-      } else { miniature(dark: index == 2) }
-      return true
-    }
-    button.widthAnchor.constraint(equalToConstant: 104).isActive = true
-    button.heightAnchor.constraint(equalToConstant: 82).isActive = true
+    button.isBordered=false; button.imagePosition = .imageAbove
+    button.font = .systemFont(ofSize:12)
+    button.image = themePreviewImage(index, selected:false)
+    button.imageScaling = .scaleProportionallyDown
+    button.widthAnchor.constraint(greaterThanOrEqualToConstant:90).isActive=true
+    let preferredWidth=button.widthAnchor.constraint(equalToConstant:108)
+    preferredWidth.priority = .defaultHigh; preferredWidth.isActive=true
+    button.heightAnchor.constraint(equalToConstant:82).isActive=true
     return button
   }
+
+  /// Tiny illustrations of the real two theme palettes. The active-frame
+  /// belongs to the thumbnail only; the caption sits quietly beneath it.
+  private func themePreviewImage(_ index:Int, selected:Bool) -> NSImage {
+    let high = ModernPalette.increasedContrast
+    let choice = ModernPalette.profileAccentChoice
+    let selectedColor = ModernPalette.accent
+    let frameColor = ModernPalette.line
+    return NSImage(size:NSSize(width:104,height:59),flipped:true) { target in
+      NSGraphicsContext.saveGraphicsState()
+      defer { NSGraphicsContext.restoreGraphicsState() }
+      let scale=NSAffineTransform()
+      scale.scaleX(by:target.width/86,yBy:target.height/49); scale.concat()
+      let rect=NSRect(x:0,y:0,width:86,height:49)
+      let surface = rect.insetBy(dx:2,dy:2)
+      func miniature(dark:Bool) {
+        let back = dark ? GraphitePalette.surface : ModernPalette.color("#F9F8F5")
+        let side = dark ? GraphitePalette.sidebar : ModernPalette.color("#EDECE8")
+        let neutral = ModernPalette.secondaryText(dark:dark,enhanced:high)
+        let accent = ModernPalette.resolvedAccent(choice,dark:dark,contrastEnhanced:high)
+        let outline=NSBezierPath(roundedRect:surface,xRadius:7,yRadius:7)
+        NSGraphicsContext.saveGraphicsState(); outline.addClip()
+        back.setFill(); surface.fill()
+        side.setFill(); NSRect(x:surface.minX,y:surface.minY,width:25,height:surface.height).fill()
+        for (i,color) in [ModernPalette.color("#DA8274"),ModernPalette.color("#D2B26E"),ModernPalette.color("#87A96F")].enumerated() {
+          color.setFill(); NSBezierPath(ovalIn:NSRect(x:6+CGFloat(i)*5,y:6,width:3,height:3)).fill()
+        }
+        neutral.withAlphaComponent(dark ? 0.26 : 0.32).setFill()
+        for i in 0..<3 {
+          NSBezierPath(roundedRect:NSRect(x:7,y:16+CGFloat(i)*6,width:14,height:2.4),xRadius:1.2,yRadius:1.2).fill()
+        }
+        neutral.withAlphaComponent(dark ? 0.28 : 0.32).setFill()
+        for (i,width) in [42.0,34.0,39.0].enumerated() {
+          NSBezierPath(roundedRect:NSRect(x:33,y:16+CGFloat(i)*7,width:width,height:2.7),xRadius:1.3,yRadius:1.3).fill()
+        }
+        accent.withAlphaComponent(0.55).setFill()
+        NSBezierPath(roundedRect:NSRect(x:33,y:37,width:24,height:3),xRadius:1.5,yRadius:1.5).fill()
+        NSGraphicsContext.restoreGraphicsState()
+      }
+      if index == 0 {
+        NSGraphicsContext.saveGraphicsState()
+        let leading=NSBezierPath(); leading.move(to:rect.origin); leading.line(to:NSPoint(x:55,y:0))
+        leading.line(to:NSPoint(x:33,y:rect.maxY)); leading.line(to:NSPoint(x:0,y:rect.maxY)); leading.close(); leading.addClip()
+        miniature(dark:false); NSGraphicsContext.restoreGraphicsState()
+        NSGraphicsContext.saveGraphicsState()
+        let trailing=NSBezierPath(); trailing.move(to:NSPoint(x:55,y:0)); trailing.line(to:NSPoint(x:rect.maxX,y:0))
+        trailing.line(to:NSPoint(x:rect.maxX,y:rect.maxY)); trailing.line(to:NSPoint(x:33,y:rect.maxY)); trailing.close(); trailing.addClip()
+        miniature(dark:true); NSGraphicsContext.restoreGraphicsState()
+      } else { miniature(dark:index == 2) }
+      let frame=NSBezierPath(roundedRect:surface,xRadius:7,yRadius:7)
+      (selected ? selectedColor : frameColor).setStroke()
+      frame.lineWidth = selected ? 1.8 : high ? 1.2 : 0.8; frame.stroke()
+      return true
+    }
+  }
+
   let pdfNotes = ModernPopUpButton(frame: .zero, pullsDown: false)
   let pdfExport = ModernButton(title: "Экспортировать PDF…", target: nil, action: nil)
   let pdfStatus = NSTextField(wrappingLabelWithString: "")
@@ -361,6 +467,9 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     tabs.setContentCompressionResistancePriority(.defaultLow,for:.vertical)
     tabs.setContentHuggingPriority(.defaultLow,for:.vertical)
     let contentView=workspaceSettingsView
+    (contentView as? SettingsThemeHostView)?.onEffectiveAppearanceChange = { [weak self] in
+      self?.scheduleSystemAppearanceRefresh()
+    }
     contentView.identifier=NSUserInterfaceItemIdentifier("workspaceSettingsRoot")
     contentView.wantsLayer=true
     contentView.layer?.backgroundColor=ModernPalette.surface.cgColor
@@ -376,24 +485,22 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     contentView.addSubview(navigation)
     tabs.wantsLayer = true
     tabs.layer?.backgroundColor = ModernPalette.canvas.cgColor
-    contentView.addSubview(tabs)
-    let divider = NSBox()
-    divider.boxType = .separator
-    divider.translatesAutoresizingMaskIntoConstraints = false
-    contentView.addSubview(divider)
+    contentPane.translatesAutoresizingMaskIntoConstraints = false
+    contentView.addSubview(contentPane)
+    contentPane.addSubview(tabs)
     NSLayoutConstraint.activate([
       navigation.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
       navigation.topAnchor.constraint(equalTo: contentView.topAnchor),
       navigation.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
       navigation.widthAnchor.constraint(equalToConstant: 224),
-      divider.leadingAnchor.constraint(equalTo: navigation.trailingAnchor),
-      divider.widthAnchor.constraint(equalToConstant: 1),
-      divider.topAnchor.constraint(equalTo: contentView.topAnchor),
-      divider.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
-      tabs.leadingAnchor.constraint(equalTo: divider.trailingAnchor),
-      tabs.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-      tabs.topAnchor.constraint(equalTo: contentView.topAnchor),
-      tabs.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+      contentPane.leadingAnchor.constraint(equalTo: navigation.trailingAnchor),
+      contentPane.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+      contentPane.topAnchor.constraint(equalTo: contentView.topAnchor),
+      contentPane.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+      tabs.leadingAnchor.constraint(equalTo: contentPane.leadingAnchor),
+      tabs.trailingAnchor.constraint(equalTo: contentPane.trailingAnchor),
+      tabs.topAnchor.constraint(equalTo: contentPane.topAnchor),
+      tabs.bottomAnchor.constraint(equalTo: contentPane.bottomAnchor),
     ])
     func tab(_ title: String, identifier: String? = nil, subtitle: String? = nil) -> SettingsPageScrollView {
       let id = identifier ?? title
@@ -408,16 +515,15 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
       return page
     }
     // Keep established programmatic route IDs while giving each real group a page.
-    let generalPage = tab("Общие", identifier: "Общие", subtitle: "Начальный экран и поведение приложения.")
-    let appearancePage = tab("Внешний вид", identifier: "Оформление", subtitle: "Тема интерфейса и акцент выбранного профиля.")
-    let editorPage = tab("Редактор и чтение", identifier: "Редактор", subtitle: "Настрой текст заметок и свободное полотно.")
-    let libraryPage = tab("Библиотека и хранение", identifier: "Библиотека", subtitle: "Подключённая папка, избранное и доступ к файлам.")
-    let workspacePage = tab("Рабочее пространство", identifier: "Рабочее пространство", subtitle: "Управляй сохранёнными раскладками и расположением панелей.")
-    let planning = tab("Планирование", identifier: "Планирование", subtitle: "Напоминания и интеграция с календарём macOS.")
-    let widget = tab("Виджеты", identifier: "Интеграции", subtitle: "Что отображают четыре виджета и как обновляются их данные.")
-    let keyboard = tab("Сочетания клавиш", identifier: "Горячие клавиши", subtitle: "Назначай клавиши приложения и инструментов доски.")
-    let export = tab("Экспорт", identifier: "Экспорт PDF", subtitle: "Создай PDF из заметки.")
-    let profile = tab("Учётная запись", identifier: "Профиль", subtitle: "Данные локального профиля и доступ к knota.")
+    let generalPage = tab("Общие", identifier: "Общие")
+    let appearancePage = tab("Внешний вид", identifier: "Оформление")
+    let editorPage = tab("Редактор и чтение", identifier: "Редактор")
+    let libraryPage = tab("Библиотека и хранение", identifier: "Библиотека")
+    let planning = tab("Планирование", identifier: "Планирование")
+    let widget = tab("Виджеты", identifier: "Интеграции")
+    let keyboard = tab("Сочетания клавиш", identifier: "Горячие клавиши")
+    let export = tab("Экспорт", identifier: "Экспорт PDF")
+    let profile = tab("Учётная запись", identifier: "Профиль")
 
     @discardableResult
     func add(_ group: SettingsFormGroup, _ sectionID: String, _ title: String,
@@ -434,7 +540,8 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
       return button
     }
     func caption(_ field: NSTextField) {
-      field.textColor = .secondaryLabelColor
+      field.textColor = ModernPalette.muted
+      toneCaptions.append(field)
       field.font = .systemFont(ofSize: 12)
       field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     }
@@ -442,49 +549,115 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     startupScreen.addItems(withTitles: ["Главная", "Последняя заметка и расположение"])
     startupScreen.target = self; startupScreen.action = #selector(changeStartupScreen)
     startupScreen.setAccessibilityLabel("Начальный экран"); startupScreen.setAccessibilityIdentifier("settings.startupScreen")
-    add(launch,"Общие","Начальный экран",help:"Выбери главную или продолжение работы с последней заметкой.",controls:[startupScreen],id:"settings.general.startup",synonyms:["запуск","открывать","главная","последняя заметка"])
-    let windowCollection=generalPage.addGroup("Окна")
-    add(windowCollection,"Общие","Оформление рабочих окон",help:"Рабочие раскладки и видимость панелей настраиваются отдельно.",controls:[button("Настроить…",#selector(goToWorkspaceSettings))],id:"settings.general.workspace",synonyms:["расположение","окна","раскладки"])
-
-    let visual = appearancePage.addGroup("Визуальный стиль")
-    theme.addItems(withTitles: ["Системная", "Светлая", "Тёмная"])
-    theme.target = self; theme.action = #selector(changeTheme)
-    previews = (0..<theme.numberOfItems).map(themePreview)
-    let choices = NSStackView(views: previews); choices.spacing = ModernSpacing.iconGap
-    add(visual,"Оформление","Цветовой режим",help:"Следуй теме macOS или выбери светлый либо тёмный интерфейс.",controls:[choices],id:"settings.appearance.mode",synonyms:["тема","темный","тёмная","светлая","система","dark","light"],stacked:true)
-    contrastValue.font = .systemFont(ofSize:12); caption(contrastValue)
-    add(visual,"Оформление","Повышенный контраст",help:"Учитывается системная настройка доступности macOS.",controls:[contrastValue],id:"settings.appearance.contrast",synonyms:["контрастность","доступность","increase contrast"])
-    accentChoice.addItems(withTitles: ModernPalette.accentOptions.map { $0.1 })
-    accentChoice.target=self; accentChoice.action = #selector(changeAccent(_:))
-    accentChoice.setAccessibilityLabel("Акцентный цвет"); accentChoice.identifier = .init("settings.profileAccent")
-    accentWell.target=self; accentWell.action = #selector(changeAccent(_:)); accentWell.isContinuous=false
-    accentWell.identifier = .init("settings.profileAccent.custom"); accentWell.setAccessibilityLabel("Свой акцентный цвет")
-    add(visual,"Оформление","Акцентный цвет",help:"Цвет выделения и активных элементов. Сохраняется в локальном профиле.",controls:[accentChoice,accentWell],id:"settings.appearance.accent",synonyms:["цвет интерфейса","свой цвет","accent","выделение"])
-    caption(accentAvailability); visual.addContent(accentAvailability,separated:false)
-    accentError.isHidden=true; accentError.textColor = .systemRed; visual.addContent(accentError,separated:false)
-
-    let files = libraryPage.addGroup("Папка заметок")
-    folder.isSelectable = true; folder.font = .systemFont(ofSize:12); folder.textColor = .secondaryLabelColor
-    folder.maximumNumberOfLines = 1; folder.lineBreakMode = .byTruncatingMiddle
-    add(files,"Библиотека","Подключённая библиотека",help:"Файлы остаются в выбранной папке. Смена подключения не перемещает и не удаляет их.",controls:[folder,button("Копировать путь",#selector(copyLibraryPath))],id:"settings.library.path",synonyms:["путь","папка","хранилище","расположение"],stacked:true)
-    add(files,"Библиотека","Сменить библиотеку",help:"Открыть другую папку с заметками; при подключении к профилю создаётся резервная копия.",controls:[button("Выбрать папку…",#selector(changeFolder))],id:"settings.library.choose",synonyms:["сменить папку","перенос","выбрать библиотеку"])
-    add(files,"Библиотека","Открыть файлы",controls:[button("В Finder",#selector(openFolder)),button("Папка темы",#selector(openTopic))],id:"settings.library.finder",synonyms:["открыть папку","finder"])
-    let list = libraryPage.addGroup("Отображение")
-    add(list,"Библиотека","Избранные заметки сверху",help:"Отмеченные звёздочкой записи идут перед обычными при сортировке.",controls:[preferenceSwitch(favoriteNotesFirst)],id:"settings.library.favorites",synonyms:["сортировка","звезда","закрепление"])
-    let trashGroup=libraryPage.addGroup("Корзина")
-    add(trashGroup,"Библиотека","Удалённые материалы",help:"Открыть доступную корзину. Файлы не удаляются окончательно этим действием.",controls:[button("Открыть…",#selector(openProfileTrash))],id:"settings.library.trash",synonyms:["корзина","удаление","восстановить"])
-
-    let workspaceGroup = workspacePage.addGroup("Управление раскладками")
-    if let workspace=app.floatingWorkspace {
-      let controls=workspace.makeSettings { [weak self] title, synonyms, anchor in
-        self?.navigation.registerParameter(sectionID:"Рабочее пространство", title:title, synonyms:synonyms, anchor:anchor)
-      }
-      controls.identifier = .init("settings.workspaceSection")
-      workspaceGroup.addContent(controls,separated:false)
+    add(launch,"Общие","Начальный экран",controls:[startupScreen],id:"settings.general.startup",synonyms:["запуск","открывать","главная","последняя заметка"])
+    navigation.registerCommand(sectionTitle:"Вид → Расположение панелей", title:"Расположение панелей",
+      synonyms:["рабочее пространство","раскладки","сохранить текущую","восстановить","переименовать","удалить","стандартное","размещение","панели"],
+      available:{ [weak app] in app?.floatingWorkspace != nil && app?.quickMode == false },
+      perform:{ [weak app] in app?.floatingWorkspace?.openWorkspaceLayoutManager() == true })
+    // Panel visibility stays a View menu command, not a second settings form.
+    for (title, aliases) in [
+      ("Библиотека", ["показать", "скрыть", "боковая панель", "меню заметок"]),
+      ("Заметка", ["фокус на заметке", "показать", "скрыть", "редактор"]),
+      ("Дерево папок", ["папки", "показать", "скрыть"]),
+      ("Оглавление", ["показать", "скрыть", "заголовки"]),
+      ("План на день", ["показать", "скрыть", "задачи"]),
+      ("Полотно дат", ["показать", "скрыть", "даты"]),
+      ("Напоминания", ["показать", "скрыть"]),
+      ("Полная панель редактора", ["форматирование", "инструменты", "компактная панель"]),
+      ("Закрепить расположение панелей", ["фиксация", "закрепление", "перемещение", "перетаскивание"]),
+      ("Свободная раскладка", ["плавающие панели", "размещение"])
+    ] {
+      navigation.registerCommand(sectionTitle: "Вид → Панели", title: title, synonyms: aliases,
+        available: { [weak app] in app?.floatingWorkspace != nil && app?.quickMode == false },
+        perform: { [weak self] in
+          guard let self else { return false }
+          return self.app.floatingWorkspace?.openWorkspacePanelsMenu(anchor: self.navigation.searchField) == true
+        })
     }
 
+    let visual = appearancePage.addGroup("")
+    theme.addItems(withTitles:["Системная","Светлая","Тёмная"])
+    theme.target=self; theme.action = #selector(changeTheme)
+    previews=(0..<theme.numberOfItems).map(themePreview)
+    let top = SettingsAppearanceTopGroup(themeControls:previews, preview:appearancePreview)
+    appearanceTopGroup = top
+    visual.addContent(top,separated:false)
+    navigation.registerParameter(sectionID:"Оформление",title:"Тема",synonyms:["темный","тёмная","светлая","система","dark","light"],anchor:top)
+
+    // The chosen palette gets direct swatches. Existing default, system and
+    // custom values (and every previous preset) remain in the native dropdown.
+    accentChoice.addItems(withTitles:ModernPalette.accentOptions.map { $0.1 })
+    accentChoice.target=self; accentChoice.action = #selector(changeAccent(_:))
+    accentChoice.setAccessibilityLabel("Все варианты акцентного цвета"); accentChoice.identifier = .init("settings.profileAccent")
+    accentChoice.setAccessibilityIdentifier("settings.profileAccent")
+    customAccentButton.target=self; customAccentButton.action = #selector(openCustomAccentPicker)
+    customAccentButton.role = .secondary
+    customAccentButton.identifier = .init("settings.profileAccent.custom")
+    customAccentButton.setAccessibilityIdentifier("settings.profileAccent.custom")
+    customAccentButton.setAccessibilityLabel("Изменить свой акцентный цвет")
+    customAccentButton.usesCompactSettingsStyle = true
+    customAccentButton.font = .systemFont(ofSize: 12, weight: .medium)
+    customAccentButton.isHidden = true
+    let curatedKeys = ["olive","sand","rose","mauve","slate","steel","lilac"]
+    accentSwatches = curatedKeys.compactMap { key in
+      guard let option=ModernPalette.accentOptions.first(where:{ $0.0 == key }) else { return nil }
+      return SettingsAccentSwatch(key:key,title:option.1,target:self,action:#selector(pickAccentSwatch(_:)))
+    }
+    let accentControls=SettingsAccentGroup(swatches:accentSwatches,otherControls:[accentChoice,customAccentButton])
+    let visualOptions=appearancePage.addGroup("")
+    visualOptions.addRule()
+    add(visualOptions,"Оформление","Акцент",controls:[accentControls],id:"settings.appearance.accent",synonyms:["цвет интерфейса","свой цвет","системный акцент","accent","выделение","оливковый"])
+    caption(accentAvailability); visualOptions.addContent(accentAvailability,separated:false); setAccountCaption(accentAvailability,visible:false)
+
+    visualOptions.addRule()
+    contrastChoice.segmentCount=2
+    contrastChoice.setLabel("Системный",forSegment:0)
+    contrastChoice.setLabel("Повышенный",forSegment:1)
+    contrastChoice.trackingMode = .selectOne
+    contrastChoice.presentation = .settings
+    contrastChoice.target=self; contrastChoice.action = #selector(changeContrast)
+    contrastChoice.setAccessibilityLabel("Контраст интерфейса")
+    contrastChoice.setAccessibilityIdentifier("settings.appearance.contrastChoice")
+    contrastChoice.identifier = .init("settings.appearance.contrastChoice")
+    contrastChoice.toolTip="Системная потребность в повышенном контрасте всегда сохраняется."
+    add(visualOptions,"Оформление","Контраст",controls:[contrastChoice],id:"settings.appearance.contrast",synonyms:["контрастность","доступность","increase contrast"])
+
+    // This is the existing note font, not a fictional interface-font
+    // preference. Editing it updates the same TextKit sample shown above.
+    visualOptions.addRule()
+    caption(appearanceNoteFontValue)
+    appearanceNoteFontValue.lineBreakMode = .byTruncatingTail
+    let editNoteFont = button("Выбрать…",#selector(chooseFont))
+    editNoteFont.setAccessibilityLabel("Изменить шрифт заметки")
+    editNoteFont.setAccessibilityIdentifier("settings.appearance.editNoteFont")
+    add(visualOptions,"Оформление","Шрифт заметки",controls:[appearanceNoteFontValue,editNoteFont],id:"settings.appearance.noteFont",synonyms:["шрифт","типографика","размер текста"])
+    accentError.textColor = .systemRed; visualOptions.addContent(accentError,separated:false); setAccountCaption(accentError,visible:false)
+    visualOptions.addRule()
+    appearanceReset.target=self; appearanceReset.action = #selector(resetAppearance)
+    appearanceReset.isBordered = false
+    appearanceReset.alignment = .left
+    appearanceReset.font = .systemFont(ofSize:13)
+    appearanceReset.setAccessibilityIdentifier("settings.appearance.resetAction")
+    appearanceReset.setAccessibilityLabel("Вернуть стандартное оформление")
+    appearanceReset.toolTip="Сброс темы, контраста и акцента. Шрифт и данные заметок сохраняются."
+    let resetWrap=NSStackView(views:[appearanceReset]); resetWrap.orientation = .horizontal; resetWrap.alignment = .centerY
+    resetWrap.addArrangedSubview(NSView())
+    visualOptions.addContent(resetWrap,separated:false)
+    navigation.registerParameter(sectionID:"Оформление",title:"Вернуть стандартное оформление",synonyms:["сброс","стандартное","вернуть тему","акцент"],anchor:appearanceReset)
+
+    let files = libraryPage.addGroup("Папка заметок")
+    folder.isSelectable = true; folder.font = .systemFont(ofSize:12); folder.textColor = ModernPalette.muted; toneCaptions.append(folder)
+    folder.maximumNumberOfLines = 1; folder.lineBreakMode = .byTruncatingMiddle
+    add(files,"Библиотека","Подключённая библиотека",help:"Файлы остаются в выбранной папке.",controls:[folder,button("Копировать путь",#selector(copyLibraryPath))],id:"settings.library.path",synonyms:["путь","папка","хранилище","расположение"],stacked:true)
+    add(files,"Библиотека","Сменить библиотеку",help:"При подключении к профилю создаётся резервная копия.",controls:[button("Выбрать папку…",#selector(changeFolder))],id:"settings.library.choose",synonyms:["сменить папку","перенос","выбрать библиотеку"])
+    add(files,"Библиотека","Открыть файлы",controls:[button("В Finder",#selector(openFolder)),button("Папка темы",#selector(openTopic))],id:"settings.library.finder",synonyms:["открыть папку","finder"])
+    let list = libraryPage.addGroup("Отображение")
+    add(list,"Библиотека","Избранные заметки сверху",controls:[preferenceSwitch(favoriteNotesFirst)],id:"settings.library.favorites",synonyms:["сортировка","звезда","закрепление"])
+    let trashGroup=libraryPage.addGroup("Корзина")
+    add(trashGroup,"Библиотека","Удалённые материалы",controls:[button("Открыть…",#selector(openProfileTrash))],id:"settings.library.trash",synonyms:["корзина","удаление","восстановить"])
+
     let notificationsGroup=planning.addGroup("Напоминания")
-    add(notificationsGroup,"Планирование","Уведомления о заметках",help:"Получать уведомления о назначенных напоминаниях, если это разрешено macOS.",controls:[preferenceSwitch(notifications)],id:"settings.planning.notifications",synonyms:["напоминания","звук","уведомления"])
+    add(notificationsGroup,"Планирование","Уведомления о заметках",help:"Доставка зависит от разрешений macOS.",controls:[preferenceSwitch(notifications)],id:"settings.planning.notifications",synonyms:["напоминания","звук","уведомления"])
     caption(notificationStatus); notificationsGroup.addContent(notificationStatus,separated:false)
     add(notificationsGroup,"Планирование","Системные уведомления",controls:[button("Настройки macOS…",#selector(openNotificationPermissions))],id:"settings.planning.notificationPermissions",synonyms:["разрешение","системные настройки"])
     add(notificationsGroup,"Планирование","Список напоминаний",controls:[button("Открыть",#selector(openRemindersSource))],id:"settings.planning.reminders",synonyms:["напоминания","задачи"])
@@ -497,8 +670,8 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     calendarPermissionsButton.target=self; calendarPermissionsButton.action = #selector(openCalendarPermissions); calendarPermissionsButton.role = .secondary
     add(calendarGroup,"Планирование","Разрешения календаря",controls:[calendarPermissionsButton],id:"settings.planning.calendarPermission",synonyms:["разрешения","доступ macOS"])
     let planSources=planning.addGroup("Задачи и даты")
-    add(planSources,"Планирование","План на день",help:"Редактировать дела и их порядок непосредственно в плане.",controls:[button("Открыть план",#selector(openDayPlanSource))],id:"settings.planning.dayPlan",synonyms:["задачи","дела"])
-    add(planSources,"Планирование","Полотно дат",help:"Настраивать даты, расположение и оформление карточек на полотне.",controls:[button("Открыть полотно",#selector(openDateBoardSource))],id:"settings.planning.dateBoard",synonyms:["даты","карточки"])
+    add(planSources,"Планирование","План на день",controls:[button("Открыть план",#selector(openDayPlanSource))],id:"settings.planning.dayPlan",synonyms:["задачи","дела"])
+    add(planSources,"Планирование","Полотно дат",controls:[button("Открыть полотно",#selector(openDateBoardSource))],id:"settings.planning.dateBoard",synonyms:["даты","карточки"])
 
     let widgetAccess=widget.addGroup("Доступ и обновление")
     widgetEnabled.target=self; widgetEnabled.action = #selector(toggleWidget)
@@ -506,7 +679,7 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     add(widgetAccess,"Интеграции","Публикация данных",help:"Разрешить виджетам получать данные подключённой библиотеки.",controls:[widgetEnabled],id:"settings.widgets.publish",synonyms:["виджеты","данные","публиковать"])
     caption(widgetStatus); widgetAccess.addContent(widgetStatus,separated:false)
     refreshWidgets.target=self; refreshWidgets.action = #selector(requestWidgetRefresh); refreshWidgets.role = .secondary; refreshWidgets.setAccessibilityIdentifier("settings.widgets.refresh")
-    add(widgetAccess,"Интеграции","Обновление",help:"Запросить обновление; время отрисовки выбирает macOS.",controls:[refreshWidgets],id:"settings.widgets.update",synonyms:["обновить","синхронизация"])
+    widgetRefreshRow=add(widgetAccess,"Интеграции","Обновление",help:"Запросить обновление; время отрисовки выбирает macOS.",controls:[refreshWidgets],id:"settings.widgets.update",synonyms:["обновить","синхронизация"])
     caption(widgetPrivacyLabel); widgetAccess.addContent(widgetPrivacyLabel,separated:false)
     for (index,source) in profileData.sources.enumerated() {
       let group=widget.addGroup(source.title,subtitle:source.details)
@@ -515,7 +688,7 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
       let action=button(source.actionTitle,#selector(openWidgetSource(_:))); action.tag=index
       action.identifier = .init("settings.widget.source."+source.kind.rawValue)
       add(group,"Интеграции","Источник и содержимое",help:"Данные текущей подключённой библиотеки. Размер и окраску выбирают в macOS.",controls:[icon,action],id:"settings.widget.row."+source.kind.rawValue,synonyms:[source.title,"виджеты",source.kind.rawValue])
-      if let unavailable=profileData.sourceAvailability(source.kind) { let label=NSTextField(wrappingLabelWithString:unavailable); caption(label); group.addContent(label,separated:false) }
+      if WidgetBoardBridge.available, let unavailable=profileData.sourceAvailability(source.kind) { let label=NSTextField(wrappingLabelWithString:unavailable); caption(label); group.addContent(label,separated:false) }
     }
     let widgetOS=widget.addGroup("Размещение на рабочем столе")
     widgetOS.addContent(NSTextField(wrappingLabelWithString:"Малый, средний и большой размеры выбираются в галерее виджетов macOS. Knota не изменяет настройки вида рабочего стола и не обещает мгновенное обновление."),separated:false)
@@ -530,56 +703,45 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     pdfProgress.widthAnchor.constraint(equalToConstant:16).isActive=true; pdfProgress.heightAnchor.constraint(equalToConstant:16).isActive=true
     let feedback=NSStackView(views:[pdfProgress,pdfStatus]); feedback.alignment = .centerY; feedback.spacing=8; pdf.addContent(feedback,separated:false)
 
-    let identity=profile.addGroup("Данные профиля")
-    profileEdit.target=self; profileEdit.action = #selector(editLocalProfile); profileEdit.role = .secondary
-    profileEdit.setAccessibilityIdentifier("settings.account.edit")
-    profileName.font = .systemFont(ofSize:13,weight:.medium)
-    profileName.lineBreakMode = .byTruncatingTail
-    profileName.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    profilePicture.imageScaling = .scaleProportionallyUpOrDown
-    profilePicture.widthAnchor.constraint(equalToConstant:28).isActive=true; profilePicture.heightAnchor.constraint(equalToConstant:28).isActive=true
-    profilePicture.setAccessibilityElement(false)
-    add(identity,"Профиль","Имя и аватар",controls:[profilePicture,profileName,profileEdit],id:"settings.profile.name",synonyms:["имя","аватар","фото","профиль","создать профиль"])
-    profileBio.lineBreakMode = .byWordWrapping
-    caption(profileBio)
-    let bioRow=add(identity,"Профиль","О себе",help:"Описание можно изменить на личной странице.",controls:[profileBio],id:"settings.account.bio",synonyms:["описание","подпись","био"],stacked:true)
-    profileBio.widthAnchor.constraint(lessThanOrEqualTo:bioRow.widthAnchor).isActive=true
-    caption(profileStatus)
-    add(identity,"Профиль","Статус",help:"Данные хранятся на этом Mac.",controls:[profileStatus],id:"settings.account.status",synonyms:["локальный профиль"])
-    profilePageLink.target=self; profilePageLink.action = #selector(openPersonalProfileFromSettings); profilePageLink.role = .secondary
-    profilePageLink.setAccessibilityIdentifier("settings.account.openPage")
-    add(identity,"Профиль","Мой профиль",help:"Деятельность и выбранные материалы на личной странице.",controls:[profilePageLink],id:"settings.account.page",synonyms:["личная страница","мои материалы","активность"])
+    let identity=profile.addGroup("")
+    profileRow.target = self
+    profileRow.action = #selector(openPersonalProfileFromSettings)
+    identity.addContent(profileRow, separated: false)
+    navigation.registerParameter(sectionID: "Профиль", title: "Мой профиль",
+      synonyms: ["имя", "аватар", "фото", "о себе", "описание", "подпись", "био",
+                 "создать профиль", "изменить профиль", "редактировать профиль", "личная страница", "активность"],
+      anchor: profileRow)
+    caption(profileIdentityHint); identity.addContent(profileIdentityHint,separated:false); setAccountCaption(profileIdentityHint,visible:false)
 
-    let privacy=profile.addGroup("Защита интерфейса")
+    let privacy=profile.addGroup("Блокировка приложения")
     profileProtection.target=self; profileProtection.action = #selector(changeProfileProtection); profileProtection.controlSize = .small
     profileProtection.setAccessibilityLabel("Блокировка через Touch ID или системную проверку macOS")
     profileProtection.setAccessibilityIdentifier("settings.account.protectionToggle")
-    add(privacy,"Профиль","Блокировка",help:"Системная проверка macOS защищает окна knota, но не шифрует Markdown.",controls:[profileProtection],id:"settings.profile.lock",synonyms:["Touch ID","безопасность","пароль","блокировка"])
+    add(privacy,"Профиль","Блокировка",help:"Системная проверка macOS. Блокировка не шифрует файлы библиотеки.",controls:[profileProtection],id:"settings.profile.lock",synonyms:["Touch ID","безопасность","пароль","блокировка"])
     caption(profilePrivacy); profilePrivacy.setAccessibilityIdentifier("settings.account.protectionStatus"); privacy.addContent(profilePrivacy,separated:false)
     profileAutoLockChoice.target=self; profileAutoLockChoice.action = #selector(changeProfileAutoLock)
     profileAutoLockChoice.setAccessibilityLabel("Интервал автоблокировки")
     profileAutoLockChoice.setAccessibilityIdentifier("settings.account.lockTimeout")
     configureProfileAutoLockChoices()
-    add(privacy,"Профиль","Автоблокировка",help:"Профиль блокируется после выбранного времени бездействия.",controls:[profileAutoLockChoice],id:"settings.profile.autoLock",synonyms:["таймер","автоблокировка","неактивность"])
-    caption(profileAutoLock); profileAutoLock.setAccessibilityIdentifier("settings.account.timeoutStatus"); privacy.addContent(profileAutoLock,separated:false)
+    profileAutoLockRow=add(privacy,"Профиль","Автоблокировка",controls:[profileAutoLockChoice],id:"settings.profile.autoLock",synonyms:["таймер","автоблокировка","неактивность"])
     profileLockButton.target=self; profileLockButton.action = #selector(lockLocalProfileNow); profileLockButton.role = .secondary
-    add(privacy,"Профиль","Заблокировать сейчас",controls:[profileLockButton],id:"settings.profile.lockNow",synonyms:["lock","блокировать"])
+    profileLockButton.setAccessibilityIdentifier("settings.account.lockNowButton")
+    profileManualLockRow=add(privacy,"Профиль","Заблокировать сейчас",controls:[profileLockButton],id:"settings.profile.lockNow",synonyms:["lock","блокировать"])
     caption(profileAccessError); profileAccessError.textColor = .systemRed
     profileAccessError.setAccessibilityIdentifier("settings.account.protectionError")
     privacy.addContent(profileAccessError,separated:false); setAccountCaption(profileAccessError, visible:false)
-    let profileWidgets=profile.addGroup("Приватность виджетов")
-    caption(profileWidgetPrivacy); profileWidgets.addContent(profileWidgetPrivacy,separated:false)
-    navigation.registerParameter(sectionID:"Профиль", title:"Приватность виджетов", synonyms:["скрыть текст","виджеты","защита данных"], anchor:profileWidgetPrivacy)
 
     // Editor & reading. All controls operate on existing preferences.
     let textAppearance = editorPage.addGroup("Текст заметки")
-    editorFontValue.textColor = .secondaryLabelColor
+    editorFontValue.textColor = ModernPalette.muted; toneCaptions.append(editorFontValue)
     editorFontValue.font = .systemFont(ofSize: 12)
     editorFontValue.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     editorFontValue.setAccessibilityIdentifier("settings.editor.fontValue")
     let editFont = button("Изменить…", #selector(chooseFont))
+    editFont.identifier = .init("settings.editor.editFont")
+    editFont.setAccessibilityIdentifier("settings.editor.editFont")
     editFont.setAccessibilityLabel("Изменить шрифт и размер текста")
-    add(textAppearance, "Редактор", "Шрифт и размер", help: "Основной шрифт заметки, одинаковый при редактировании и чтении.",
+    add(textAppearance, "Редактор", "Шрифт и размер",
         controls: [editorFontValue, editFont], id: "settings.editor.font", synonyms: ["размер шрифта", "кегль", "текст", "типографика", "font", "size"])
     let sample = editorTextSample
     sample.isSelectable = false
@@ -593,30 +755,19 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     sample.setAccessibilityLabel("Образец текста с текущим шрифтом и цветами редактора")
     sample.setAccessibilityIdentifier("settings.editor.preview")
     textAppearance.addContent(sample, separated: false)
-    let changeStyle = button("Импортировать…", #selector(importStyle))
-    changeStyle.setAccessibilityLabel("Импортировать стиль редактора")
-    changeStyle.identifier = .init("settings.editor.importStyle")
-    add(textAppearance, "Редактор", "Импорт стиля", help: "JSON со шрифтом, размером и необязательными цветами текста и фона.",
-        controls: [changeStyle], id: "settings.editor.import", synonyms: ["импорт", "цвет текста", "фон заметки", "json"])
-    let clearStyle = button("Сбросить", #selector(resetStyle))
-    clearStyle.setAccessibilityLabel("Сбросить пользовательский стиль редактора")
-    clearStyle.identifier = .init("settings.editor.resetStyle")
-    add(textAppearance, "Редактор", "Стандартный стиль", help: "Вернуть системный шрифт и цвета темы. Текст заметок не изменится.",
-        controls: [clearStyle], id: "settings.editor.reset", synonyms: ["сброс", "вернуть шрифт", "системный стиль"])
-
     let reading = editorPage.addGroup("Чтение")
     editorWidthChoice.addItems(withTitles: ["Комфортная ширина", "По ширине панели"])
     editorWidthChoice.target = self
     editorWidthChoice.action = #selector(changeReadingWidth)
     editorWidthChoice.identifier = .init("settings.editor.readingWidth")
     editorWidthChoice.setAccessibilityLabel("Ширина текста")
-    add(reading, "Редактор", "Ширина текста", help: "Комфортная ширина ограничивает длину строки. По ширине панели текст занимает всё доступное место.",
+    add(reading, "Редактор", "Ширина текста", help: "Комфортная ширина ограничивает длину строки.",
         controls: [editorWidthChoice], id: "settings.editor.width", synonyms: ["длина строки", "чтение", "reading width", "полная ширина"])
     editorZoomChoice.target = self
     editorZoomChoice.action = #selector(changeReadingZoom)
     editorZoomChoice.identifier = .init("settings.editor.zoomChoice")
     editorZoomChoice.setAccessibilityLabel("Масштаб текста")
-    add(reading, "Редактор", "Масштаб текста", help: "Увеличение и уменьшение текста при чтении и редактировании.",
+    add(reading, "Редактор", "Масштаб текста",
         controls: [editorZoomChoice], id: "settings.editor.zoom", synonyms: ["размер", "масштаб", "увеличение", "zoom"])
     add(reading,"Редактор","Дата заметки",help:"Показывать дату над текстом в режиме чтения.",controls:[preferenceSwitch(dates)],id:"settings.editor.date",synonyms:["дата","время заметки"])
     // Focus mode is a per-window command, not a persistent preference.
@@ -640,22 +791,34 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
       control.target = self
       control.action = #selector(changeCanvasAppearance(_:))
     }
-    add(canvasAppearance, "Редактор", "Фон доски", help: "Цвет поверхности свободного полотна.",
+    add(canvasAppearance, "Редактор", "Фон доски",
         controls: [canvasBackground, canvasBackgroundColor], id: "settings.canvas.backgroundRow", synonyms: ["полотно", "фон", "цвет", "canvas"])
-    add(canvasAppearance, "Редактор", "Узор доски", help: "Линии или точки помогают ориентироваться на полотне.",
+    add(canvasAppearance, "Редактор", "Узор доски",
         controls: [canvasGrid], id: "settings.canvas.gridRow", synonyms: ["сетка", "клетка", "точки", "grid"])
     refreshCanvasAppearance()
     refreshEditorPresentation()
 
+    let advancedStyle = editorPage.addGroup("Дополнительно")
+    let changeStyle = button("Импортировать…", #selector(importStyle))
+    changeStyle.setAccessibilityLabel("Импортировать стиль редактора")
+    changeStyle.identifier = .init("settings.editor.importStyle")
+    add(advancedStyle, "Редактор", "Импорт стиля",
+        controls: [changeStyle], id: "settings.editor.import", synonyms: ["импорт", "цвет текста", "фон заметки", "json"])
+    let clearStyle = button("Сбросить", #selector(resetStyle))
+    clearStyle.setAccessibilityLabel("Сбросить пользовательский стиль редактора")
+    clearStyle.identifier = .init("settings.editor.resetStyle")
+    add(advancedStyle, "Редактор", "Стандартный стиль", help: "Текст заметок не изменится.",
+        controls: [clearStyle], id: "settings.editor.reset", synonyms: ["сброс", "вернуть шрифт", "системный стиль"])
+
     // Keyboard. Dynamic inventory: never hard-code a subset of app.noteActions.
     let quickKeyboard = keyboard.addGroup("Быстрая заметка")
     shortcut.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
-    shortcut.textColor = .secondaryLabelColor
+    shortcut.textColor = ModernPalette.muted; toneCaptions.append(shortcut)
     let editGlobalShortcut = button("Изменить…", #selector(changeShortcut))
     editGlobalShortcut.identifier = .init("settings.keyboard.quickNote")
     editGlobalShortcut.setAccessibilityLabel("Изменить сочетание быстрой заметки")
     add(quickKeyboard, "Горячие клавиши", "Из любого приложения",
-        help: "Глобальное сочетание для открытия мини-заметки.",
+
         controls: [shortcut, editGlobalShortcut], id: "settings.keyboard.quick", synonyms: ["быстрая заметка", "глобальная клавиша", "мини-заметка", "shortcut"])
     var activeActionTitle = ""
     var activeActionGroup: SettingsFormGroup?
@@ -667,7 +830,7 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
       guard let activeActionGroup else { continue }
       let label = NSTextField(labelWithString: app.bindingLabel(action))
       label.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
-      label.textColor = .secondaryLabelColor
+      label.textColor = ModernPalette.muted; toneCaptions.append(label)
       label.alignment = .right
       actionLabels[action.id] = label
       let edit = button("Изменить…", #selector(changeActionShortcut(_:)))
@@ -690,12 +853,12 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     canvasShortcutMode.action = #selector(changeCanvasShortcutMode(_:))
     canvasShortcutMode.identifier = .init("settings.keyboard.canvasMode")
     canvasShortcutMode.setAccessibilityLabel("Режим горячих клавиш инструментов")
-    add(canvasKeys, "Горячие клавиши", "Выбор инструмента", help: "По нажатию инструмент остаётся активным. При удержании предыдущий инструмент возвращается после отпускания.",
+    add(canvasKeys, "Горячие клавиши", "Выбор инструмента", help: "«При удержании» временно переключает инструмент.",
         controls: [canvasShortcutMode], id: "settings.keyboard.canvasModeRow", synonyms: ["доска", "полотно", "удержание", "переключение"])
     for action in FreeCanvasShortcut.allCases {
       let label = NSTextField(labelWithString: "")
       label.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
-      label.textColor = .secondaryLabelColor
+      label.textColor = ModernPalette.muted; toneCaptions.append(label)
       label.alignment = .right
       canvasShortcutLabels[action] = label
       let edit = button("Изменить…", #selector(editCanvasShortcut(_:)))
@@ -727,13 +890,16 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     NSPasteboard.general.setString(app.root.path, forType: .string)
   }
   @objc private func openProfileTrash() { app.showProfileTrash() }
-  @objc private func editLocalProfile() {
-    guard profileData.canEditProfile else { return }
-    close(); profileData.openProfile()
-  }
   @objc private func openPersonalProfileFromSettings() {
-    guard profileData.canOpenProfilePage else { return }
-    close(); profileData.openProfilePage()
+    // Existing identities open the same personal page (and its real editor).
+    // The nil-profile case preserves the explicit creation/attachment flow.
+    if app.localProfile == nil {
+      guard profileData.canEditIdentity else { return }
+      close(); profileData.openProfile()
+    } else {
+      guard profileData.canOpenProfilePage else { return }
+      close(); profileData.openProfilePage()
+    }
   }
   @objc private func lockLocalProfileNow() { profileData.lockProfile() }
   @objc private func changeProfileProtection() {
@@ -742,9 +908,9 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     profileProtection.state = profileData.protectionEnabled ? .on : .off
     guard profileData.canChangeProtection else { refreshAccountSettings(); return }
     profileProtection.isEnabled = false; profileAutoLockChoice.isEnabled = false
-    profilePrivacy.stringValue = "Ожидается системная проверка macOS…"
+    profilePrivacy.stringValue = "Ожидается системная проверка macOS…"; setAccountCaption(profilePrivacy,visible:true)
     setAccountCaption(profileAccessError, visible:false)
-    profileEdit.isEnabled = false; profilePageLink.isEnabled = false; profileLockButton.isEnabled = false
+    profileRow.isEnabled = false; profileRow.refreshStyle(); profileLockButton.isEnabled = false
     Task { @MainActor [weak self] in
       guard let self else { return }
       do {
@@ -784,21 +950,28 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     label.isHidden = !visible
     label.superview?.isHidden = !visible
   }
+  private func refreshAccountIdentity() {
+    let creating = app.localProfile == nil && !app.profileAccessBlocked
+    let actionTitle = creating ? "Создать профиль…" : "Открыть профиль"
+    profileRow.update(name: creating ? actionTitle : profileData.profileSummary,
+                      bio: profileData.profileBio, avatar: profileData.profileAvatar,
+                      action: creating ? "" : actionTitle,
+                      enabled: creating ? profileData.canEditIdentity : profileData.canOpenProfilePage)
+    profileIdentityHint.stringValue = profileData.identityUnavailableReason ?? ""
+    setAccountCaption(profileIdentityHint,visible:!profileIdentityHint.stringValue.isEmpty)
+  }
   private func refreshAccountSettings() {
-    profileName.stringValue = profileData.profileSummary; profileName.toolTip = profileData.profileSummary
-    profilePicture.image = profileData.profileAvatar; profileBio.stringValue = profileData.profileBio
-    profileStatus.stringValue = profileData.localStatus
-    profileEdit.title = profileData.profileActionTitle; profileEdit.isEnabled = profileData.canEditProfile
-    profilePageLink.isEnabled = profileData.canOpenProfilePage
+    refreshAccountIdentity()
     profileProtection.state = profileData.protectionEnabled ? .on : .off
     profileProtection.isEnabled = profileData.canChangeProtection
     configureProfileAutoLockChoices()
     profileAutoLockChoice.isEnabled = profileData.canChangeAutoLock
     profileLockButton.isEnabled = profileData.canLockProfile
     profilePrivacy.stringValue = profileData.privacySummary
-    profileAutoLock.stringValue = profileData.automaticLockSummary
-    setAccountCaption(profileAutoLock, visible:!profileData.canChangeAutoLock)
-    profileWidgetPrivacy.stringValue = profileData.widgetPrivacySummary
+    setAccountCaption(profilePrivacy,visible:!profilePrivacy.stringValue.isEmpty)
+    profileAutoLockRow?.isHidden = !profileData.protectionEnabled
+    profileManualLockRow?.isHidden = !profileData.protectionEnabled
+    profileAutoLockChoice.superview?.needsLayout = true
   }
   @objc private func openWidgetSource(_ sender:NSButton) {
     guard profileData.sources.indices.contains(sender.tag) else { return }
@@ -810,6 +983,29 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
   @objc private func openRemindersSource() { close(); app.showAllReminders() }
   @objc private func openNotificationPermissions() {
     if let url=URL(string:"x-apple.systempreferences:com.apple.preference.notifications") { NSWorkspace.shared.open(url) }
+  }
+
+  @objc private func changeContrast() {
+    app.defaults.set(contrastChoice.selectedSegment == 1 ? "enhanced" : "system", forKey:ModernPalette.contrastPreferenceKey)
+    app.applyTheme()
+    refresh()
+  }
+
+  @objc private func resetAppearance() {
+    guard app.allowProfileContent() else { return }
+    // Update the profile first. If it cannot be saved, leave the device
+    // theme/contrast unchanged and surface the exact error.
+    do {
+      if let profile=app.localProfile, profile.accent != "default" { try app.setProfileAccent("default") }
+      app.defaults.set("system",forKey:"appearance")
+      app.defaults.set("system",forKey:ModernPalette.contrastPreferenceKey)
+      setAccountCaption(accentError,visible:false)
+      app.applyTheme(); refresh()
+    } catch {
+      accentError.stringValue="Не удалось сбросить оформление: " + error.localizedDescription
+      setAccountCaption(accentError,visible:true)
+      refreshAccent()
+    }
   }
 
   @objc private func changeStartupScreen() {
@@ -843,6 +1039,7 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     widgetEnabled.isEnabled = available
     widgetEnabled.state = enabled ? .on : .off
     refreshWidgets.isEnabled = available && enabled
+    widgetRefreshRow?.isHidden = !available || !enabled
     widgetStatus.stringValue = profileData.widgetStatus
     widgetPrivacyLabel.stringValue = profileData.widgetPrivacySummary
   }
@@ -850,23 +1047,34 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
   /// Theme changes must update the layer-backed surfaces as well as native
   /// text. A settings window can remain open while the main theme changes.
   func refreshStyle() {
+    lastRenderedDark = ModernPalette.dark
     refreshAccent()
     theme.selectItem(at: ["system", "light", "dark"].firstIndex(of: app.defaults.string(forKey: "appearance") ?? "system") ?? 0)
     for button in previews {
       let selected = button.tag == theme.indexOfSelectedItem
       button.state = selected ? .on : .off
-      button.layer?.borderColor = (selected ? ModernPalette.accent : ModernPalette.line).cgColor
-      button.layer?.borderWidth = selected ? 2 : 1
+      button.image = themePreviewImage(button.tag, selected:selected)
+      let title=button.title
+      let caption=NSAttributedString(string:title,attributes:[.font:NSFont.systemFont(ofSize:12),.foregroundColor:ModernPalette.increasedContrast ? ModernPalette.text : ModernPalette.muted])
+      button.attributedTitle=caption; button.attributedAlternateTitle=caption
+      button.needsDisplay = true
     }
+    appearanceTopGroup?.refreshStyle()
+    appearancePreview.update(from: app)
+    contrastChoice.selectedSegment = app.defaults.string(forKey:ModernPalette.contrastPreferenceKey) == "enhanced" ? 1 : 0
+    appearanceReset.attributedTitle = NSAttributedString(string:"Вернуть стандартное оформление", attributes:[.font:NSFont.systemFont(ofSize:13),.foregroundColor:ModernPalette.accent])
+    appearanceReset.needsDisplay = true
     if let tabs = workspaceTabs { tabView(tabs, didSelect: tabs.selectedTabViewItem) }
     refreshNavigationProfile()
     // The mounted root is opaque; don't recolor the underlying main host.
     window?.backgroundColor = ModernPalette.surface
     workspaceSettingsView.layer?.backgroundColor = ModernPalette.surface.cgColor
+    contentPane.refreshStyle()
     workspaceTabs?.layer?.backgroundColor = ModernPalette.canvas.cgColor
     workspaceTabs?.tabViewItems.compactMap { $0.view as? SettingsPageScrollView }.forEach {
-      $0.backgroundColor = ModernPalette.canvas
+      $0.refreshChromeContrast()
     }
+    for caption in toneCaptions where caption !== profileAccessError && caption !== accentError { caption.textColor = ModernPalette.muted }
     workspaceSettingsView.needsDisplay = true
   }
 
@@ -886,11 +1094,14 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     folder.stringValue = app.root.path
     folder.toolTip = app.root.path
     notificationStatus.stringValue = profileData.notificationsStatus
+    setAccountCaption(notificationStatus,visible:!notificationStatus.stringValue.isEmpty)
     profileData.refreshNotificationStatus { [weak self] in
-      guard let self else { return }; self.notificationStatus.stringValue = self.profileData.notificationsStatus
+      guard let self else { return }
+      self.notificationStatus.stringValue = self.profileData.notificationsStatus
+      self.setAccountCaption(self.notificationStatus,visible:!self.notificationStatus.stringValue.isEmpty)
     }
     refreshAccountSettings()
-    contrastValue.stringValue = NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? "Включён" : "Системный / выключен"
+    contrastChoice.selectedSegment = app.defaults.string(forKey:ModernPalette.contrastPreferenceKey) == "enhanced" ? 1 : 0
     refreshEditorPresentation()
     refreshPDFNotes()
     refreshCalendarSettings()
@@ -1014,9 +1225,7 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     } else {
       switch app.calendarBackend.authorization {
       case .authorized:
-        calendarStatus.stringValue = app.calendarIntegrationAvailable
-          ? "Календарь подключён."
-          : "Календарь отключён."
+        calendarStatus.stringValue = ""
       case .notDetermined:
         calendarStatus.stringValue = "При подключении macOS запросит доступ."
       case .limited:
@@ -1025,6 +1234,7 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
         calendarStatus.stringValue = "Разреши доступ к Календарю в настройках macOS."
       }
     }
+    setAccountCaption(calendarStatus,visible:!calendarStatus.stringValue.isEmpty)
   }
   @objc func toggleCalendarIntegration() {
     calendarAccessError = ""
@@ -1155,7 +1365,19 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     }
   }
 
-  @objc func chooseFont() { app.chooseEditorFont() }
+  @objc func chooseFont() {
+    guard app.allowProfileContent(), appearancePicker == nil else { return }
+    let original = app.defaults.data(forKey: "editorStyle")
+    let style = app.editorStyle
+    let picker = SettingsFontPickerController(fontName: style?.fontName, fontSize: style?.fontSize ?? 16,
+      background: app.editor.backgroundColor, foreground: app.editor.textColor ?? ModernPalette.text) { [weak self] font in
+      guard let self, self.app.allowProfileContent(), self.app.defaults.data(forKey: "editorStyle") == original else {
+        throw SettingsAppearanceCommitError(message: "Стиль текста изменился. Закрой выбор и открой его заново.")
+      }
+      try self.app.setEditorFont(font)
+    }
+    presentAppearancePicker(picker)
+  }
   @objc func importStyle() { app.importEditorStyle() }
   @objc func resetStyle() { app.resetEditorStyle() }
   @objc func changeTheme() {

@@ -7,13 +7,7 @@ private final class PersonalProfileAdapter {
   struct Catalog {
     let tasks: [DayPlanTask]
     let cards: [DateBoardCard]
-    let maps: [ConnectionsMapRecord]
-    let activity: [ProfileOverviewPeriod: ProfileActivitySnapshot]
-  }
-  struct Candidate {
-    let url: URL
-    let resourceID: NSObject?
-    let kind: ProfileMaterialKind
+    let activity: ProfileActivitySnapshot
   }
   weak var app: NotesApp?
   weak var page: ProfilePageView?
@@ -22,6 +16,7 @@ private final class PersonalProfileAdapter {
   let store: LocalProfileStore
   private var catalog: Result<Catalog, Error>?
   private var loading = false
+  private var pendingReload = false
   private var scopeAvailable = true
   private var activityIncomplete = false
   private weak var indexedFirst: NoteNode?
@@ -29,10 +24,19 @@ private final class PersonalProfileAdapter {
   private var indexedNotes: [NoteNode] = []
   private var indexedIDs: [UUID: [NoteNode]] = [:]
   private var conflictingIDs = Set<UUID>()
-  private var candidateTokens: [URL: String] = [:]
-  private var candidates: [String: Candidate] = [:]
-  private var recentURLs: [String: (URL, UUID?, NSObject?)] = [:]
   private var lastIndexGeneration: Int?
+  private var lastRecentPaths: [String]?
+  private weak var lastRecentIndexFirst: NoteNode?
+  private var lastRecentIndexCount = -1
+  private var lastRecentIndexLoading: Bool?
+  // A row carries an opaque, page-local token; stale URLs are never accepted
+  // as a new document just because a path was reused.
+  private struct RecentRoute {
+    let url: URL
+    let noteID: UUID?
+    let fileIdentity: NSObject
+  }
+  private var recentRoutes: [String: RecentRoute] = [:]
   private var observers: [NSObjectProtocol] = []
   private var refreshTimer: Timer?
 
@@ -55,7 +59,8 @@ private final class PersonalProfileAdapter {
   }
 
   func load() {
-    guard (try? checkedApp()) != nil, let app, !loading else { return }
+    guard (try? checkedApp()) != nil, let app else { return }
+    if loading { pendingReload = true; return }
     do { _ = try checkedApp(validateScope: true); scopeAvailable = true }
     catch {
       scopeAvailable = false
@@ -72,32 +77,53 @@ private final class PersonalProfileAdapter {
         let defaults = UserDefaults.standard
         let tasks = try DateDayPlanStore(defaults: defaults).previewTasks(library)
         let cards = try DateBoardStore(defaults: defaults).load(library)
-        let maps = try ConnectionsMapStore(root: library).load().catalog.maps
         let journal = ProfileActivityStore(library: library, profileID: id)
-        try journal.start()
-        try journal.ingestWidgetCompletions(WidgetBoardBridge.dayPlanCompletions(library: library))
+        let completions = WidgetBoardBridge.dayPlanCompletions(library: library)
+        // Every period in one refresh shares the same local day/zone.
+        // Midnight or a time-zone change cannot split the three snapshots.
+        let now = Date(), timeZone = TimeZone.current
+        try journal.start(at: now, timeZone: timeZone)
+        try journal.ingestWidgetCompletions(completions, at: now)
         let completed = Set(tasks.filter(\.completed).map(\.id))
         let completedCards = Set(cards.filter(\.completed).compactMap { UUID(uuidString: $0.id) })
-        let periods = try Dictionary(uniqueKeysWithValues: ProfileOverviewPeriod.allCases.map { period in
-          (period, try journal.snapshot(period: period, completedTaskIDs: completed,
-                                        completedDateCardIDs: completedCards))
-        })
-        return Catalog(tasks: tasks, cards: cards, maps: maps, activity: periods)
+        let annual = try journal.snapshot(completedTaskIDs: completed,
+          completedDateCardIDs: completedCards, now: now, timeZone: timeZone)
+        return Catalog(tasks: tasks, cards: cards, activity: annual)
       }
       DispatchQueue.main.async { [weak self] in
         guard let self else { return }
         self.loading = false
+        defer {
+          if self.pendingReload {
+            self.pendingReload = false
+            self.load()
+          }
+        }
         guard (try? self.checkedApp(validateScope: true)) != nil else { return }
         let indexChanged = self.lastIndexGeneration != generation
         self.lastIndexGeneration = generation
+        let currentRecentPaths = self.app?.defaults.stringArray(forKey: "recentNotes") ?? []
+        let currentIndexFirst = self.app?.allNotes.first
+        let currentIndexCount = self.app?.allNotes.count ?? 0
+        let currentIndexLoading = (self.app?.indexQueue.operationCount ?? 0) > 0
+        // indexGeneration advances at request time, not publication time.
+        // Observe actual new nodes too, so completed background indexing
+        // refreshes initially missing/stale recent entries on the next poll.
+        let recentChanged = currentRecentPaths != self.lastRecentPaths ||
+          currentIndexFirst !== self.lastRecentIndexFirst || currentIndexCount != self.lastRecentIndexCount ||
+          currentIndexLoading != self.lastRecentIndexLoading
+        self.lastRecentPaths = currentRecentPaths
+        self.lastRecentIndexFirst = currentIndexFirst
+        self.lastRecentIndexCount = currentIndexCount
+        self.lastRecentIndexLoading = currentIndexLoading
         let changed: Bool
         if let old = try? self.catalog?.get(), let new = try? result.get() {
-          changed = old.tasks != new.tasks || old.cards != new.cards || old.maps != new.maps ||
-            ProfileOverviewPeriod.allCases.contains { period in
-              guard let a = old.activity[period], let b = new.activity[period] else { return true }
-              return a.startedAt != b.startedAt || a.created != b.created || a.completed != b.completed ||
-                a.activities != b.activities || a.activeDays != b.activeDays || a.calendar != b.calendar
-            }
+          let a = old.activity, b = new.activity
+          changed = old.tasks != new.tasks || old.cards != new.cards ||
+            a.startedAt != b.startedAt || a.trackingStartDay != b.trackingStartDay ||
+            a.todayDay != b.todayDay || a.periodStartDay != b.periodStartDay || a.timeZoneID != b.timeZoneID ||
+            a.created != b.created || a.edited != b.edited || a.completed != b.completed ||
+            a.activities != b.activities || a.activeDays != b.activeDays || a.calendar != b.calendar
         } else { changed = true }
         self.catalog = result
         if let newest = try? self.store.load(), let app = self.app, newest.id == self.scope.profileID,
@@ -106,7 +132,7 @@ private final class PersonalProfileAdapter {
           app.floatingWorkspace?.refreshLocalProfileFooter()
           app.settingsController?.refresh()
           self.page?.refresh(profile: newest, photoData: try? self.store.photoData(for: newest), scope: self.scope)
-        } else if changed || indexChanged { self.page?.refreshData() }
+        } else if changed || indexChanged || recentChanged { self.page?.refreshData() }
       }
     }
   }
@@ -178,12 +204,11 @@ private final class PersonalProfileAdapter {
                  systemImage: board ? "rectangle.on.rectangle" : "doc.text")
   }
 
-  private func noteDisplay(id: UUID, kind: ProfileMaterialKind? = nil) -> ProfilePageItemDisplay {
+  private func noteDisplay(id: UUID) -> ProfilePageItemDisplay {
     _ = noteNodes()
     guard scopeAvailable, let app = try? checkedApp(), app.noteLinkGraph?.ambiguousIDs.contains(id) != true,
       !conflictingIDs.contains(id) else { return unavailable("Материал недоступен") }
-    guard let matches = indexedIDs[id], matches.count == 1, let node = matches.first,
-      kind == nil || kind == (node.documentKind == .board ? .board : .note) else {
+    guard let matches = indexedIDs[id], matches.count == 1, let node = matches.first else {
       return unavailable("Материал недоступен")
     }
     return noteDisplay(node)
@@ -191,17 +216,6 @@ private final class PersonalProfileAdapter {
 
   private func unavailable(_ title: String) -> ProfilePageItemDisplay {
     .init(title: title, subtitle: "Удалён или недоступен", systemImage: "questionmark.circle", isAvailable: false)
-  }
-
-  func display(_ reference: ProfileMaterialReference) -> ProfilePageItemDisplay {
-    guard reference.libraryScope == scope else { return unavailable("Материал другой библиотеки") }
-    if reference.kind == .map {
-      guard let map = (try? currentCatalog().maps)?.first(where: { $0.id == reference.id }) else {
-        return unavailable("Карта недоступна")
-      }
-      return .init(title: map.name, subtitle: "Карта", systemImage: "point.3.connected.trianglepath.dotted")
-    }
-    return noteDisplay(id: reference.id, kind: reference.kind)
   }
 
   func display(_ entry: ProfileActivityEntry) -> ProfilePageItemDisplay {
@@ -220,64 +234,6 @@ private final class PersonalProfileAdapter {
     }
   }
 
-  func materialChoices() throws -> [ProfilePageMaterialChoice] {
-    let app = try checkedApp()
-    let catalog = try currentCatalog()
-    var result: [ProfilePageMaterialChoice] = []
-    for node in noteNodes() {
-      let kind: ProfileMaterialKind = node.documentKind == .board ? .board : .note
-      if let id = node.noteID {
-        guard app.noteLinkGraph?.ambiguousIDs.contains(id) != true, node.conflictingNoteIDs.isEmpty else { continue }
-        let ref = ProfileMaterialReference(libraryScope: scope, kind: kind, id: id)
-        result.append(.init(token: kind.rawValue + ":" + id.uuidString, reference: ref, display: noteDisplay(node)))
-      } else {
-        guard node.conflictingNoteIDs.isEmpty else { continue }
-        let url = node.url.standardizedFileURL
-        let token = candidateTokens[url] ?? UUID().uuidString
-        candidateTokens[url] = token
-        // Capture the exact file identity once, not the current occupant of a
-        // path every time a picker is redrawn.
-        if candidates[token] == nil {
-          let resourceID = (try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject
-          candidates[token] = Candidate(url: url, resourceID: resourceID, kind: kind)
-        }
-        result.append(.init(token: token, reference: nil, display: noteDisplay(node)))
-      }
-    }
-    result += catalog.maps.map {
-      let ref = ProfileMaterialReference(libraryScope: scope, kind: .map, id: $0.id)
-      return .init(token: "map:" + $0.id.uuidString, reference: ref, display: display(ref))
-    }
-    return result.sorted { $0.display.title.localizedStandardCompare($1.display.title) == .orderedAscending }
-  }
-
-  func recent() throws -> [ProfilePageRecentItem] {
-    _ = try checkedApp()
-    let recent = noteNodes().filter { $0.modifiedAt != nil }.sorted { ($0.modifiedAt ?? .distantPast) > ($1.modifiedAt ?? .distantPast) }
-    return recent.prefix(6).map { node in
-      let url = node.url.standardizedFileURL
-      let token = candidateTokens[url] ?? UUID().uuidString
-      candidateTokens[url] = token
-      let fileID = (try? url.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject
-      recentURLs[token] = (url, node.noteID, fileID)
-      return .init(token: token, display: noteDisplay(node))
-    }
-  }
-
-  func open(_ reference: ProfileMaterialReference) {
-    guard let app = try? checkedApp(validateScope: true), reference.libraryScope == scope else { return }
-    if reference.kind == .map {
-      guard (try? ConnectionsMapStore(root: root).load().catalog.maps.contains(where: { $0.id == reference.id })) == true else {
-        app.showError("Карта больше недоступна."); return
-      }
-      let controller = app.ensureConnectionsMapController()
-      guard app.floatingWorkspace?.showFullGraph(controller) == true else { return }
-      _ = controller.selectMap(reference.id)
-    } else {
-      _ = app.openMaterialNote(reference.id, library: root)
-    }
-  }
-
   func open(_ entry: ProfileActivityEntry) {
     guard let app = try? checkedApp(validateScope: true) else { return }
     switch entry.targetKind {
@@ -292,60 +248,95 @@ private final class PersonalProfileAdapter {
     }
   }
 
-  func openRecent(_ token: String) {
-    guard let app = try? checkedApp(validateScope: true), let record = recentURLs[token] else { return }
-    if let id = record.1 { _ = app.openMaterialNote(id, library: root); return }
-    // Unidentified recent notes remain ephemeral; do not jump to a new
-    // occupant of their old path after an external rename or replacement.
-    guard let expected = record.2, let actual = (try? record.0.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject,
-      actual == expected, NoteLinkIdentity.containedRegularNote(record.0, root: root) else {
-      app.showError("Материал изменился или больше недоступен."); return
+  /// Use the same capped visit order as the library's existing “Недавние”
+  /// filter. The indexed/current content modification date is the date shown,
+  /// not an invented visit, creation or activity event. The profile does not
+  /// assign an ID, seed recents, modify a note, or read its body to list it.
+  func recent() throws -> [ProfilePageRecentItem] {
+    recentRoutes.removeAll(keepingCapacity: true)
+    let app = try checkedApp(validateScope: true)
+    guard scopeAvailable, app.indexedRoot == root,
+      app.indexQueue.operationCount == 0 || !app.allNotes.isEmpty else { throw ProfilePageLoading() }
+    let notes = noteNodes()
+    let byPath = Dictionary(notes.map { (app.relativePath($0.url), $0) },
+      uniquingKeysWith: { first, _ in first })
+    let recentPaths = app.defaults.stringArray(forKey: "recentNotes") ?? []
+    var seen = Set<String>()
+    var result: [ProfilePageRecentItem] = []
+    for path in recentPaths.prefix(10) {
+      guard seen.insert(path).inserted, let node = byPath[path],
+        node.documentKind == .note, !node.isFolder,
+        let cached = app.noteBodyCache[node.url], cached.identityIssue == nil,
+        cached.documentKind == .note, cached.noteID == node.noteID,
+        let indexedIdentity = cached.identity,
+        NoteLinkIdentity.containedRegularNote(node.url, root: root),
+        FileManager.default.isReadableFile(atPath: node.url.path),
+        let values = try? node.url.resourceValues(forKeys: [.fileResourceIdentifierKey, .contentModificationDateKey]),
+        let actualIdentity = values.fileResourceIdentifier as? NSObject,
+        actualIdentity == indexedIdentity else { continue }
+      if let id = node.noteID {
+        guard indexedIDs[id]?.count == 1, !conflictingIDs.contains(id),
+          app.noteLinkGraph?.ambiguousIDs.contains(id) != true else { continue }
+      }
+      let token = UUID().uuidString
+      recentRoutes[token] = RecentRoute(url: node.url, noteID: node.noteID, fileIdentity: indexedIdentity)
+      result.append(ProfilePageRecentItem(token: token, display: noteDisplay(node),
+        modifiedAt: values.contentModificationDate ?? node.modifiedAt))
     }
-    app.openNote(record.0)
+    return result
   }
 
-  func save(_ draft: ProfilePageDraft, selections: [ProfilePageMaterialSelection]) throws -> LocalProfile {
-    let app = try checkedApp()
-    guard let current = try store.load(), current.id == draft.id, current.revision == draft.baseRevision,
-      try store.pageLibraryScope(library: root, profileID: current.id) == scope else {
-      throw LocalProfileError.conflict
+  /// Validate again at the actual user action. A stable document ID can
+  /// follow a rename/move, but ambiguous or changed-kind IDs must not open.
+  /// Legacy files without a marker keep the exact indexed URL and inode-like
+  /// resource identity; never “find” a replacement by name.
+  func openRecent(_ token: String) {
+    guard let app = try? checkedApp(validateScope: true) else { return }
+    guard let route = recentRoutes[token] else {
+      app.showError("Список недавних изменился. Обновите его и повторите.")
+      load()
+      return
     }
-    var prepared = draft
-    // Preflight draft constraints before allocating metadata for newly selected
-    // notes. Keep other libraries' independently chosen entries.
-    let otherRefs = current.page.materials.filter { $0.libraryScope != scope }
-    try store.validatePageDraft(draft, materialCount: otherRefs.count + selections.count)
-    // All candidate identities are checked before changing any document.
-    for selection in selections {
-      switch selection {
-      case .reference(let existing):
-        guard existing.libraryScope == scope else { throw LocalProfileError.conflict }
-      case .candidate(let token):
-        guard let candidate = candidates[token], let expected = candidate.resourceID,
-          let actual = (try? candidate.url.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject,
-          actual == expected, NoteLinkIdentity.containedRegularNote(candidate.url, root: root) else {
+    do {
+      let target: URL
+      if let id = route.noteID {
+        guard let resolved = try app.freshMaterialIdentities(library: root)[id] else {
           throw LocalProfileError.conflict
         }
+        target = resolved
+      } else {
+        target = route.url
+        guard let values = try? target.resourceValues(forKeys: [.fileResourceIdentifierKey]),
+          let currentIdentity = values.fileResourceIdentifier as? NSObject,
+          currentIdentity == route.fileIdentity else { throw LocalProfileError.conflict }
       }
-    }
-    var refs: [ProfileMaterialReference] = []
-    for selection in selections {
-      let ref: ProfileMaterialReference
-      switch selection {
-      case .reference(let existing):
-        guard existing.libraryScope == scope else { throw LocalProfileError.conflict }
-        ref = existing
-      case .candidate(let token):
-        guard let candidate = candidates[token], let expected = candidate.resourceID,
-          let actual = (try? candidate.url.resourceValues(forKeys: [.fileResourceIdentifierKey]))?.fileResourceIdentifier as? NSObject,
-          actual == expected,
-          NoteLinkIdentity.containedRegularNote(candidate.url, root: root) else { throw LocalProfileError.conflict }
-        let id = try app.ensureMaterialNoteID(candidate.url, library: root)
-        ref = .init(libraryScope: scope, kind: candidate.kind, id: id)
+      guard NoteLinkIdentity.containedRegularNote(target, root: root) else {
+        throw LocalProfileError.inaccessible
       }
-      if !refs.contains(ref) { refs.append(ref) }
+      let raw = try String(contentsOf: target, encoding: .utf8)
+      guard NoteLinkIdentity.documentKind(from: raw) == .note,
+        try NoteLinkIdentity.read(from: raw) == route.noteID else { throw LocalProfileError.conflict }
+      // The usual document navigation handles the dirty editor, returns from
+      // the profile, synchronizes the library and records the visit itself.
+      if app.quickMode { app.expandQuickNoteImmediately() }
+      app.showWindow()
+      app.openNote(target)
+    } catch {
+      app.showError("Заметка больше недоступна или изменилась. " + error.localizedDescription)
+      app.refreshTree()
+      load()
     }
-    prepared.preferences.materials = otherRefs + refs
+  }
+
+  /// The removed curation UI never changes existing material references.
+  /// Preserve all older scopes and their order alongside the shared draft CAS.
+  func save(_ draft: ProfilePageDraft) throws -> LocalProfile {
+    let app = try checkedApp(validateScope: true)
+    guard let current = try store.load(), current.id == draft.id,
+      current.revision == draft.baseRevision else { throw LocalProfileError.conflict }
+    var prepared = draft
+    prepared.preferences.materials = current.page.materials
+    try store.validatePageDraft(prepared, materialCount: current.page.materials.count)
     let updated = try store.savePage(prepared)
     app.localProfile = updated
     app.floatingWorkspace?.refreshLocalProfileFooter()
@@ -357,22 +348,18 @@ private final class PersonalProfileAdapter {
     // The actions strongly retain this adapter, but it does not retain its
     // owning page or app. Closing the page releases observers and the timer.
     let actions = ProfilePageActions(
-      activity: { period in
+      activity: {
         if self.activityIncomplete {
           throw NSError(domain: "knota.PrivateProfile", code: 1, userInfo: [
             NSLocalizedDescriptionKey: "Некоторые действия не удалось записать. Показатели в этом сеансе могут быть неполными."])
         }
-        guard let result = try self.currentCatalog().activity[period] else { throw ProfilePageLoading() }
-        return result
+        return try self.currentCatalog().activity
       },
       resolveActivity: { self.display($0) },
-      resolveMaterial: { self.display($0) },
-      materials: { try self.materialChoices() },
-      recent: { try self.recent() },
       openActivity: { self.open($0) },
-      openMaterial: { self.open($0) },
+      recent: { try self.recent() },
       openRecent: { self.openRecent($0) },
-      save: { try self.save($0, selections: $1) },
+      save: { try self.save($0) },
       photoData: { _ = try self.checkedApp(validateScope: true); return try self.store.photoData(for: $0) },
       reload: { self.load() },
       back: { [weak app] in app?.floatingWorkspace?.returnFromPersonalProfile() },

@@ -143,9 +143,10 @@ func runFullWindowRuntimeChecks(fixture: URL) throws {
     precondition(settings.presentingWindow===notes.window &&
       settings.workspaceSettingsView.window===notes.window && settings.window?.isVisible != true,
       "Normal settings uses the original main window, not a second window")
-    precondition(settings.workspaceTabs?.tabViewItems.contains(where:{($0.identifier as? String)=="Рабочее пространство"})==true &&
-      settings.workspaceTabs?.tabViewItems.contains(where:{$0.label=="Панели"})==false,
-      "Real Workspace section replaces legacy Panels without destroying panel options")
+    precondition(settings.workspaceTabs?.tabViewItems.count==9 &&
+      settings.workspaceTabs?.tabViewItems.contains(where:{($0.identifier as? String)=="Рабочее пространство" || $0.label=="Панели"})==false &&
+      workspace.viewMenu.items.contains(where:{$0.title=="Расположение панелей…" && $0.action != nil && $0.target===workspace}),
+      "Real workspace manager command replaces the heavy settings page without destroying panel options")
   }
   func leaveSettings() {
     guard let root=notes.settingsController?.workspaceSettingsView,

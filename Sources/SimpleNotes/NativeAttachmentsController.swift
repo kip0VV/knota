@@ -74,8 +74,8 @@ final class NativeAttachmentsController: NSWindowController, NSWindowDelegate, N
     list.delegate = self; list.dataSource = self; list.target = self; list.doubleAction = #selector(openSelected)
     list.identifier = NSUserInterfaceItemIdentifier("attachments.list")
     list.setAccessibilityIdentifier("attachments.list"); list.setAccessibilityLabel("Прикрепления")
-    let scroll = NSScrollView(); scroll.documentView = list; scroll.borderType = .noBorder
-    scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
+    let scroll = OverlayThumbScrollView(); scroll.documentView = list; scroll.borderType = .noBorder
+    scroll.installOverlayThumb()
     scroll.wantsLayer = true; scroll.layer?.cornerRadius = 8; scroll.layer?.masksToBounds = true
     scroll.layer?.borderWidth = 0.5; scroll.layer?.borderColor = ModernPalette.line.cgColor
     scroll.backgroundColor = ModernPalette.canvas

@@ -1,0 +1,1 @@
+PASS ProfilePresentation: 300 checks (native popups, AX/keyboard, adaptive lists, annual fixed-size calendar, custom/system accent contrast).

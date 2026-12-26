@@ -36,6 +36,7 @@ extension NotesApp {
   func setReadableNoteWidth(_ readable: Bool) {
     guard readableNoteWidth != readable else { return }
     defaults.set(readable, forKey: "noteReadableWidth")
+    updateMarkdownViewport()
     applyNoteContentWidth()
     floatingWorkspace?.layout()
     lastPreviewPayload = nil
@@ -153,9 +154,17 @@ extension NotesApp {
     let current = editorStyle
     let base = current.flatMap { NSFont(name: $0.fontName, size: $0.fontSize) } ?? .systemFont(ofSize: 16)
     let font = sender.convert(base)
+    do { try setEditorFont(font) }
+    catch { showError(error.localizedDescription) }
+  }
+  /// Shared commit for existing native Font Manager actions and the explicit
+  /// Settings picker. Keep imported text/background colors and view zoom.
+  func setEditorFont(_ font: NSFont) throws {
+    let current = editorStyle
     let style = EditorStyle(fontName: font.fontName, fontSize: min(28, max(10, font.pointSize)),
-      background: current?.background, foreground: current?.foreground)
-    defaults.set(try? JSONEncoder().encode(style), forKey: "editorStyle")
+                            background: current?.background, foreground: current?.foreground)
+    guard style.valid else { throw NSError(domain: "knota.EditorStyle", code: 1, userInfo: [NSLocalizedDescriptionKey: "Выбранный шрифт или размер недоступен."]) }
+    defaults.set(try JSONEncoder().encode(style), forKey: "editorStyle")
     applyEditorStyle()
   }
   @objc func importEditorStyle() {

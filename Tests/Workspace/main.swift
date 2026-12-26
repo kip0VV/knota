@@ -581,7 +581,7 @@ if CommandLine.arguments.contains("--v3-recording") || CommandLine.arguments.con
     (view as? NSButton).map { [$0] } ?? view.subviews.flatMap(videoButtons)
   }
   func videoViewCommand(_ id: String) {
-    let item = model.viewMenu.items.first { $0.representedObject as? String == id }!
+    let item = model.viewMenu.items.first{$0.title=="Панели"}!.submenu!.items.first { $0.representedObject as? String == id }!
     precondition(NSApp.sendAction(item.action!, to: item.target, from: item))
   }
   func videoTab(_ id: String) {
@@ -819,11 +819,11 @@ check(notes.topics.superview?.isHidden == true, "Folder selector omitted from ca
 check(notes.editorScroll.frame.maxY >= notes.titleField.frame.minY - 24, "Title and body have a compact separator gap")
 check(notes.mode.isHidden && notes.workspaceFormattingBar?.isHidden == true, "Compact mode hides redundant persistent tools")
 check(NSApp.mainMenu?.items.contains(where: { $0.submenu === ws.viewMenu }) == true, "Native View menu installed")
-check(ws.viewMenu.items.filter { $0.representedObject as? String != nil }.count >= ws.panelChoices.count, "Every panel has a menu action")
+check((ws.viewMenu.items.first{$0.title=="Панели"}?.submenu?.items.filter { $0.representedObject as? String != nil }.count ?? 0) >= ws.panelChoices.count, "Every panel has a menu action")
 let settings = NotesSettingsController(app: notes); notes.settingsController = settings; settings.refresh()
 let tabs = settings.workspaceTabs!.tabViewItems.compactMap { $0.identifier as? String }
-check(!tabs.contains("Боковое меню") && !tabs.contains("Панели"), "Legacy sidebar and standalone Panels tabs removed")
-check(tabs == ["Общие","Оформление","Редактор","Библиотека","Рабочее пространство","Планирование","Интеграции","Горячие клавиши","Экспорт PDF","Профиль"],
+check(!tabs.contains("Боковое меню") && !tabs.contains("Панели") && !tabs.contains("Рабочее пространство"), "Legacy sidebar and standalone Panels tabs removed")
+check(tabs == ["Общие","Оформление","Редактор","Библиотека","Планирование","Интеграции","Горячие клавиши","Экспорт PDF","Профиль"],
       "Every other settings category remains accessible in coherent order")
 check(settings.theme.numberOfItems == 3 && settings.pdfExport.target != nil && settings.calendarIntegration.superview != nil && settings.calendarIntegration.target != nil && settings.widgetEnabled.target != nil, "Calendar setting and widget setting remain accessible and wired")
 check(settings.actionLabels.count == notes.noteActions.count, "All configurable shortcuts preserved")
@@ -1113,36 +1113,45 @@ notes.editor.setSelectedRange(NSRange(location: 5, length: 0)); ws.refreshContro
 try snapshot(notes.window.contentView!, "Нативное приложение — цвет у курсора.png")
 let settingsOpenFrame=notes.window.frame
 ws.openSettings(); spin()
-check(settings.presentingWindow === notes.window && settings.workspaceSettingsView.window === notes.window &&
-      settings.workspaceTabs?.selectedTabViewItem?.identifier as? String == "Рабочее пространство" &&
-      notes.window.frame == settingsOpenFrame,"View → Panel settings goes directly to Workspace in the same full main window")
+let manager=NSApp.windows.first{$0.identifier?.rawValue=="workspaceLayoutManager" && $0.isVisible}!
+check(!ws.isSettingsVisible && notes.window.frame==settingsOpenFrame && notes.window.isVisible,
+      "Legacy View layout command opens real compact manager without resizing main workspace")
 func settingsDescendants(_ view:NSView)->[NSView]{[view]+view.subviews.flatMap(settingsDescendants)}
-let allSettingsViews=settingsDescendants(settings.workspaceSettingsView)
-let workspaceTitle=allSettingsViews.first{$0.identifier?.rawValue=="settings.workspaceSection"}
-check(workspaceTitle?.enclosingScrollView != nil && settings.workspaceTabs?.selectedTabViewItem?.label == "Рабочее пространство",
-      "Panel settings have a reachable dedicated Workspace page")
-if let workspaceTitle,let scroll=workspaceTitle.enclosingScrollView,let document=scroll.documentView {
-  check(scroll.documentVisibleRect.intersects(workspaceTitle.convert(workspaceTitle.bounds,to:document)),
-        "View-menu shortcut scrolls to the migrated panel group")
-}
+let managerViews=settingsDescendants(manager.contentView!)
+let actualPanelMenu=ws.viewMenu.items.first{$0.title=="Панели"}!.submenu!
+ws.menuNeedsUpdate(actualPanelMenu)
+let panelCommands=actualPanelMenu.items
 for (id,title) in ws.panelChoices+[("lock","Закрепить расположение панелей")] {
-  let toggle=allSettingsViews.first{$0.identifier?.rawValue==id} as? NSSwitch
-  check(toggle?.target === ws && toggle?.action != nil && toggle?.accessibilityLabel()==title,
-        "Existing workspace preference remains wired and accessible: "+id)
+  let command=panelCommands.first{($0.representedObject as? String)==id}
+  let expected=id=="editor" && ws.standardLayout ? "Фокус на заметке" : title
+  check(command?.target===ws && command?.action==#selector(FloatingWorkspace.togglePanel(_:)) && command?.title==expected,
+        "Existing workspace preference is wired and accessible from View → Panels: "+id)
 }
-guard let layouts=allSettingsViews.compactMap({$0 as? ModernPopUpButton}).first(where:{$0.accessibilityLabel()=="Мои раскладки"}) else {
-  fatalError("Missing relocated named layout picker")
+for id in ["workspace.layouts.save","workspace.layouts.reset"] {
+  let action=managerViews.first{$0.accessibilityIdentifier()==id} as? NSButton
+  check(action?.target != nil && action?.action != nil && action?.isEnabled==true,"Real always-available layout command: "+id)
 }
-for title in ["Сохранить текущую…","Применить","Переименовать…","Удалить…","Вернуть стандартное"] {
-  let command=allSettingsViews.compactMap{$0 as? NSButton}.first{$0.title==title}
-  check(command?.target === ws && command?.action != nil && (title != "Применить" && title != "Удалить…" && title != "Переименовать…" || command?.isEnabled == layouts.isEnabled),
-        "Existing layout command remains wired: "+title)
-}
-try snapshot(settings.workspaceSettingsView, "Нативное приложение — настройки панелей.png")
+manager.performClose(nil);spin()
+ws.saveLayout(named:"QA Route Fixture")
+ws.openSettings();spin()
+let reopenedManager=NSApp.windows.first{$0.identifier?.rawValue=="workspaceLayoutManager" && $0.isVisible}!
+let table=settingsDescendants(reopenedManager.contentView!).first{$0.identifier?.rawValue=="workspace.layouts.list"} as! NSTableView
+let row=(0..<table.numberOfRows).first{table.view(atColumn:0,row:$0,makeIfNecessary:true)?.accessibilityLabel()=="QA Route Fixture"}!
+let rowButton=settingsDescendants(reopenedManager.contentView!).first{$0.accessibilityIdentifier()=="workspace.layouts.rowActions.\(row)"} as! NSButton
+rowButton.performClick(nil);spin()
+let dropdowns=NSApp.windows.filter(\.isVisible).compactMap(\.contentView).flatMap(settingsDescendants).compactMap{$0 as? NSButton}.filter{String(describing:type(of:$0))=="DropdownRow"}
+check(Set(dropdowns.compactMap{$0.accessibilityLabel()})==Set(["Применить","Переименовать…","Удалить…"]),
+      "Real row context menu preserves Apply/Rename/Delete actions")
+ModernDropdown.dismissAll();spin()
+try snapshot(reopenedManager.contentView!, "Нативное приложение — настройки панелей.png")
+reopenedManager.performClose(nil);spin()
+check(ws.deleteLayout(named:"QA Route Fixture"),"Remove synthetic route fixture without changing other layouts")
+notes.window.makeKeyAndOrderFront(nil);notes.showSettings();spin()
+let allSettingsViews=settingsDescendants(settings.workspaceSettingsView)
 guard let backFromSettings=allSettingsViews.first(where:{$0.identifier?.rawValue=="settings.returnToApp"}) as? NSButton else {fatalError("Settings return button missing")}
 backFromSettings.performClick(nil);spin()
 check(settings.workspaceSettingsView.window == nil && notes.window.isVisible && notes.window.frame==settingsOpenFrame,
-      "Actual Back action dismisses settings without closing or resizing the main window")
+      "Actual Back action dismisses ordinary Settings without closing or resizing the main window")
 ws.info?.close()
 
 // Standard workspace: use the same editor, library, and note data as above.
@@ -1365,7 +1374,7 @@ try DateBoardStore(defaults: defaults).save([
   DateBoardCard(day: nextDay, text: "Обсудить идеи", x: 340, y: 220, priority: 2),
 ], library: fixture)
 func toggleViewPanel(_ id: String) {
-  guard let item = ws.viewMenu.items.first(where: { $0.representedObject as? String == id }) else {
+  guard let item = ws.viewMenu.items.first(where:{$0.title=="Панели"})?.submenu?.items.first(where: { $0.representedObject as? String == id }) else {
     fatalError("No View menu command for " + id)
   }
   check(NSApp.sendAction(item.action!, to: item.target, from: item), "View menu routes panel " + id)
@@ -1684,6 +1693,10 @@ for visible in [false, true, false, true, false, true] {
         sourceEditor.string == transitionSource && notes.currentURL == transitionURL,
         "Repeated panel command commits final geometry immediately without stealing editing focus")
   check(ws.panelTransitionDecorationCount <= 1, "At most one interruptible transition decoration")
+  if !visible {
+    check(ws.panelTransitionDecorationCount == 0 && !ws.panelTransitionIsAnimating,
+          "Hiding library leaves no ghost border over the expanded note")
+  }
 }
 check(ws.panelTransitionIsAnimating && abs(ws.dockedLibraryWidth - transitionWidth) < 1,
       "Normal mode has brief feedback, without changing persisted width")

@@ -1,0 +1,54 @@
+PASS: Returning to edit restores TextKit focus
+PASS: Editor undo restores source exactly after reader reflow
+PASS: Editor redo preserves user edits
+PASS: A changed source really rerenders; edit/read keeps the WKWebView
+PASS: Isolated Markdown save still round-trips exactly
+CYCLE2 dark-comfort-1300-100 HIDE semantic glyph y=9.890625
+CYCLE2 dark-comfort-1300-100 SHOW semantic glyph y=9.890625
+REPEAT dark-comfort-1300-100 sampled=260 maxDelta=0.0 final=9.890625
+REPEAT owned-anchor-dark-comfort-1300-100 sampled=260 maxDelta=0.0 final=9.890625
+PASS: Actual retained line stays fixed on all repeated sampled frames: dark-comfort-1300-100
+PASS: All 10 cycles retain source and WKWebView: dark-comfort-1300-100
+REPEAT late-image-dark-comfort-1300-100 sampled=68 maxDelta=0.0 final=9.96875
+REPEAT owned-late-image-dark-comfort-1300-100 sampled=68 maxDelta=0.0 final=9.96875
+PASS: Late authored element size and toggles keep exact retained glyph: dark-comfort-1300-100
+CYCLE2 dark-full-960-150 HIDE semantic glyph y=-15.916015625
+CYCLE2 dark-full-960-150 SHOW semantic glyph y=-15.916015625
+REPEAT dark-full-960-150 sampled=261 maxDelta=0.0 final=-15.916015625
+REPEAT owned-anchor-dark-full-960-150 sampled=261 maxDelta=0.0 final=-15.916015625
+PASS: Actual retained line stays fixed on all repeated sampled frames: dark-full-960-150
+PASS: All 10 cycles retain source and WKWebView: dark-full-960-150
+REPEAT late-image-dark-full-960-150 sampled=69 maxDelta=0.666015625 final=9.1669921875
+REPEAT owned-late-image-dark-full-960-150 sampled=69 maxDelta=0.666015625 final=9.1669921875
+PASS: Late authored element size and toggles keep exact retained glyph: dark-full-960-150
+CYCLE2 light-comfort-960-100 HIDE semantic glyph y=-16.109375
+CYCLE2 light-comfort-960-100 SHOW semantic glyph y=9.890625
+REPEAT light-comfort-960-100 sampled=262 maxDelta=26.0 final=9.890625
+REPEAT owned-anchor-light-comfort-960-100 sampled=262 maxDelta=0.0 final=-16.109375
+PASS: Actual retained line stays fixed on all repeated sampled frames: light-comfort-960-100
+PASS: All 10 cycles retain source and WKWebView: light-comfort-960-100
+REPEAT late-image-light-comfort-960-100 sampled=69 maxDelta=26.0 final=9.96875
+REPEAT owned-late-image-light-comfort-960-100 sampled=69 maxDelta=0.0 final=-16.03125
+PASS: Late authored element size and toggles keep exact retained glyph: light-comfort-960-100
+CYCLE2 light-full-1300-100 HIDE semantic glyph y=9.890625
+CYCLE2 light-full-1300-100 SHOW semantic glyph y=9.890625
+REPEAT light-full-1300-100 sampled=260 maxDelta=0.0 final=9.890625
+REPEAT owned-anchor-light-full-1300-100 sampled=260 maxDelta=0.0 final=9.890625
+PASS: Actual retained line stays fixed on all repeated sampled frames: light-full-1300-100
+PASS: All 10 cycles retain source and WKWebView: light-full-1300-100
+REPEAT late-image-light-full-1300-100 sampled=69 maxDelta=0.0 final=9.96875
+REPEAT owned-late-image-light-full-1300-100 sampled=69 maxDelta=0.0 final=9.96875
+PASS: Late authored element size and toggles keep exact retained glyph: light-full-1300-100
+USER/LAYOUT RACE original=6963.0; requested=10419.0; settled=10419.0
+PASS: New user viewport wins a coalesced scroll/layout event; old anchor cannot roll back
+PASS: New user viewport captures a fresh semantic anchor
+PASS: Subsequent geometry preserves the new user-owned text rather than old section
+PASS: Unfulfilled scroll intent cannot claim our geometry correction
+PASS: Subsequent resize retains same semantic line after no-op input
+PASS: Opening bottom map keeps reading location
+PASS: Exact graph target opens second test note
+PASS: Document generation replaces old content, not old scroll
+PASS: Map back restores original semantic location
+PASS: Map forward restores second semantic location
+Actual live reader capture: 93 sampled PNG frames, 6.702382916671922 seconds
+PASS ReadingLibraryResize: 121 focused checks

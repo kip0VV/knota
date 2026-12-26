@@ -44,60 +44,19 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Build native macOS application
-        run: ./scripts/build.sh --native
-      - name: Test note history, metadata and PDF export
-        run: ./scripts/test-note-features.sh
-      - name: Test reading focus
-        run: ./scripts/test-reading-focus.sh
-      - name: Test portable note identities and backlinks
-        run: ./scripts/test-note-links.sh
-      - name: Test application regression suite
-        run: ./scripts/test.sh
-      - name: Test free canvas and lasso
-        run: bash scripts/test-free-canvas.sh
-      - name: Show native test diagnostics
-        if: always()
-        run: |
-          for file in build/test-stderr.txt build/test-result.txt build/highlight-paint-results.txt; do
-            if [ -f "$file" ]; then
-              echo "::group::$file"
-              cat "$file"
-              echo "::endgroup::"
-            fi
-          done
+      - name: Current release – core, editor and canvas
+        run: bash scripts/test-current-release.sh core
       - name: Upload native diagnostics
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
           name: native-core-diagnostics
           path: |
+            build/current-release/core/*.log
+            build/*test-result.txt
             build/test-stderr.txt
-            build/test-result.txt
             build/highlight-paint-results.txt
             build/highlight-*.png
-          if-no-files-found: warn
-  macos_library:
-    name: Native board and library regressions
-    runs-on: macos-26-intel
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: Test editable canvas tables
-        run: bash scripts/test-canvas-table-revision.sh
-      - name: Test folder tree navigation
-        run: bash scripts/test-library-tree-revision.sh
-      - name: Test local profile storage, migration, ownership and security
-        run: |
-          bash scripts/test-local-profile.sh
-          bash scripts/test-profile-security.sh
-      - name: Upload tree diagnostics
-        if: always()
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: native-library-diagnostics
-          path: |
-            build/*test-result.txt
             build/*.sample.txt
           if-no-files-found: warn
   macos_navigation:
@@ -106,141 +65,62 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Test native layout and navigation grid
-        run: bash scripts/test-navigation-revision.sh
-      - name: Upload navigation diagnostics
+      - name: Current release – library, windows, graph and controls
+        run: bash scripts/test-current-release.sh navigation
+      - name: Upload native navigation diagnostics
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
           name: native-navigation-diagnostics
           path: |
+            build/current-release/navigation/*.log
             build/*test-result.txt
             build/*.sample.txt
-          if-no-files-found: warn
-  macos_resize:
-    name: Native editor and reading resize regressions
-    runs-on: macos-26-intel
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: Test editor library resize
-        run: bash scripts/test-library-editor-resize.sh
-      - name: Test Markdown reading library resize
-        run: bash scripts/test-reading-library-resize.sh
-      - name: Upload resize diagnostics
-        if: always()
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: native-resize-diagnostics
-          path: build/*test-result.txt
-          if-no-files-found: warn
-  macos:
-    # Branch protection uses this exact required check. It is not successful
-    # unless every underlying Intel macOS job finishes successfully.
-    name: Native application build and regression tests
-    needs: [macos_core, macos_library, macos_navigation, macos_resize, native_acceptance, macos_settings]
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Require all native checks
-        env:
-          CORE: ${{ needs.macos_core.result }}
-          LIBRARY: ${{ needs.macos_library.result }}
-          NAVIGATION: ${{ needs.macos_navigation.result }}
-          RESIZE: ${{ needs.macos_resize.result }}
-          ACCEPTANCE: ${{ needs.native_acceptance.result }}
-          SETTINGS: ${{ needs.macos_settings.result }}
-        run: |
-          set -euo pipefail
-          printf 'core=%s library=%s navigation=%s resize=%s acceptance=%s settings=%s\n' "$CORE" "$LIBRARY" "$NAVIGATION" "$RESIZE" "$ACCEPTANCE" "$SETTINGS"
-          for result in "$CORE" "$LIBRARY" "$NAVIGATION" "$RESIZE" "$ACCEPTANCE" "$SETTINGS"; do
-            test "$result" = success
-          done
-
-  native_acceptance:
-    name: Native workspace, graph and controls acceptance
-    runs-on: macos-26-intel
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: Test full graph, native interactions and map storage
-        run: bash scripts/test-connections-map.sh
-      - name: Test bottom map and real editor navigation
-        env:
-          BOTTOM_MAP_QA_BUILD: ${{ github.workspace }}/build/bottom-map-qa
-          BOTTOM_MAP_SNAPSHOTS: ${{ github.workspace }}/build/bottom-map-qa/snapshots
-        run: bash scripts/test-bottom-map-acceptance.sh
-      - name: Test controls and accessibility
-        env:
-          CONTROL_SNAPSHOTS: ${{ github.workspace }}/build/controls-audit
-        run: |
-          set -euo pipefail
-          mkdir -p "$CONTROL_SNAPSHOTS"
-          bash scripts/test-controls-audit.sh 2>&1 | tee build/controls-audit-result.txt
-        shell: bash
-      - name: Test native profile presentation and accent contrast
-        env:
-          PROFILE_CONTROL_SNAPSHOTS: ${{ github.workspace }}/build/profile-controls
-        run: |
-          set -euo pipefail
-          mkdir -p "$PROFILE_CONTROL_SNAPSHOTS"
-          bash scripts/test-controls-audit.sh --profile-presentation 2>&1 | tee build/profile-controls-result.txt
-      - name: Test actual window/profile navigation, privacy and migration
-        env:
-          KNOTA_WINDOW_QA_BUILD: ${{ github.workspace }}/build/window-profile-qa
-        run: bash scripts/test-window-profile-visuals.sh
-      - name: Test workspace panel tabs
-        run: bash scripts/test-workspace.sh --panel-tabs
-      - name: Test portable attachments and day planning
-        run: |
-          bash scripts/test-attachments.sh
-          bash scripts/test-day-plan.sh
-      - name: Test widget journal in isolated processes
-        run: bash scripts/test-widget-journal-processes.sh
-      - name: Upload graph and controls diagnostics
-        if: always()
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: native-workspace-acceptance
-          path: |
-            build/connections-map-test-result.txt
-            build/bottom-map-qa/acceptance.log
-            build/bottom-map-qa/restart-seed.log
-            build/bottom-map-qa/restart-check.log
-            build/bottom-map-qa/build.log
+            build/bottom-map-qa/*.log
             build/bottom-map-qa/*.sample.txt
             build/bottom-map-qa/snapshots/*.png
-            build/controls-audit-result.txt
             build/controls-audit/*.png
-            build/profile-controls-result.txt
-            build/profile-controls/*.png
-            build/window-profile-qa/build.log
-            build/window-profile-qa/native.log
-            build/window-profile-qa/timeout-sample.txt
+            build/window-profile-qa/*.log
+            build/window-profile-qa/*.txt
             build/window-profile-qa/snapshots/*.png
-            build/workspace-test-result.txt
-            build/attachments-test-result.txt
           if-no-files-found: warn
-
   macos_settings:
     name: Native settings and private profile acceptance
     runs-on: macos-26-intel
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7.0.1
-      - name: Test profile activity rules and widget completion journal
-        run: bash scripts/test-profile-activity.sh
-      - name: Test real settings and profile routes across isolated native processes
-        env:
-          KNOTA_SETTINGS_QA_BUILD: ${{ github.workspace }}/build/settings-redesign-qa
-        run: bash scripts/test-settings-redesign.sh
-      - name: Upload settings and profile diagnostics
+      - name: Current release – data, security, planning, widgets and profile
+        run: bash scripts/test-current-release.sh profile
+      - name: Upload native profile diagnostics
         if: always()
         uses: actions/upload-artifact@v7.0.2
         with:
           name: native-settings-private-profile
           path: |
+            build/current-release/profile/*.log
+            build/*test-result.txt
+            build/profile-controls/*.png
             build/settings-redesign-qa/*.log
             build/settings-redesign-qa/*.txt
             build/settings-redesign-qa/snapshots/*.png
           if-no-files-found: warn
+  macos:
+    # Branch protection uses this exact required check. Any failure, skipped
+    # job or cancelled current-release shard fails the aggregate as before.
+    name: Native application build and regression tests
+    needs: [macos_core, macos_navigation, macos_settings]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require all native checks
+        env:
+          CORE: ${{ needs.macos_core.result }}
+          NAVIGATION: ${{ needs.macos_navigation.result }}
+          SETTINGS: ${{ needs.macos_settings.result }}
+        run: |
+          set -euo pipefail
+          printf 'core=%s navigation=%s profile=%s\n' "$CORE" "$NAVIGATION" "$SETTINGS"
+          for result in "$CORE" "$NAVIGATION" "$SETTINGS"; do
+            test "$result" = success
+          done

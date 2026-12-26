@@ -397,7 +397,7 @@ final class DateBoardStore {
   }
 }
 
-final class DateBoardScrollView: NSScrollView {
+final class DateBoardScrollView: OverlayThumbScrollView {
   var onViewportChange: (() -> Void)?
 
   override func reflectScrolledClipView(_ clipView: NSClipView) {
@@ -671,8 +671,8 @@ final class DateBoardEditor: NSWindowController {
     priority.selectItem(at: min(3, max(0, card.priority ?? 0)))
     priority.frame = NSRect(x: 166, y: 233, width: 158, height: 25)
     priority.isBordered = false; priority.font = .systemFont(ofSize: 12)
-    let scroll = NSScrollView(frame: NSRect(x: 16, y: 131, width: 308, height: 91))
-    scroll.borderType = .noBorder; scroll.hasVerticalScroller = true
+    let scroll = OverlayThumbScrollView(frame: NSRect(x: 16, y: 131, width: 308, height: 91))
+    scroll.borderType = .noBorder
     scroll.wantsLayer = true; scroll.layer?.cornerRadius = 10
     scroll.backgroundColor = ModernPalette.canvas
     text.backgroundColor = ModernPalette.canvas; text.textColor = ModernPalette.text
@@ -685,7 +685,7 @@ final class DateBoardEditor: NSWindowController {
     text.textContainer?.containerSize = NSSize(width: 280, height: CGFloat.greatestFiniteMagnitude)
     text.textContainer?.widthTracksTextView = true
     text.setAccessibilityLabel("Текст события")
-    scroll.documentView = text
+    scroll.documentView = text;scroll.installOverlayThumb()
     let link = NSImageView(image: NSImage(systemSymbolName: "link", accessibilityDescription: nil)!)
     link.contentTintColor = .secondaryLabelColor; link.frame = NSRect(x: 18, y: 100, width: 16, height: 16)
     note.frame = NSRect(x: 40, y: 95, width: 284, height: 26)
@@ -878,7 +878,7 @@ final class DateBoardController: NSWindowController, NSWindowDelegate {
     let footer = NSStackView(views: [status, undoDelete, zoomControls])
     footer.alignment = .centerY
     footer.spacing = ModernSpacing.controlGap
-    scroll.documentView = canvas; scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = true
+    scroll.documentView = canvas; scroll.installOverlayThumb(vertical:true,horizontal:true)
     scroll.drawsBackground = true; scroll.backgroundColor = ModernPalette.canvas
     scroll.minMagnification = 0.02; scroll.maxMagnification = 3; scroll.allowsMagnification = true
     scroll.onViewportChange = { [weak self] in self?.updateZoomControls() }
@@ -2109,6 +2109,32 @@ private final class DayPlanWorkspacePresentation: ObservableObject {
   var openReminder: ((String) -> Void)?
 }
 
+/// Host probe for the actual native scroll surface behind SwiftUI's task
+/// list. It never replaces ScrollViewReader or changes the task layout; on a
+/// system where no enclosing NSScrollView is exposed, native scrolling stays.
+private struct DayPlanScrollThumbAnchor:NSViewRepresentable {
+  final class Probe:NSView {
+    private let thumbs=OverlayThumbAttachment()
+    override func hitTest(_ point:NSPoint)->NSView? {nil}
+    override func viewDidMoveToWindow() {
+      super.viewDidMoveToWindow()
+      if window == nil {thumbs.detach()} else {connect()}
+    }
+    override func viewDidMoveToSuperview(){super.viewDidMoveToSuperview();connect()}
+    override func layout(){super.layout();connect()}
+    func connect() {
+      guard window != nil,let scroll=enclosingScrollView else{thumbs.detach();return}
+      thumbs.install(on:scroll,observeGeometry:true)
+      thumbs.verticalThumb.identifier=NSUserInterfaceItemIdentifier("dayPlan.scrollbar.vertical")
+      thumbs.verticalThumb.setAccessibilityIdentifier("dayPlan.scrollbar.vertical")
+    }
+    func detach(){thumbs.detach()}
+  }
+  func makeNSView(context:Context)->Probe {Probe(frame:.zero)}
+  func updateNSView(_ nsView:Probe,context:Context){nsView.connect()}
+  static func dismantleNSView(_ nsView:Probe,coordinator:()){nsView.detach()}
+}
+
 private struct DayPlanView: View {
   @ObservedObject var model: DayPlanModel
   @ObservedObject var presentation: DayPlanWorkspacePresentation
@@ -2249,6 +2275,7 @@ private struct DayPlanView: View {
             }
           }
         }
+        .background(DayPlanScrollThumbAnchor().allowsHitTesting(false).accessibilityHidden(true))
       }
       .onChange(of: model.profileReveal) { request in
         if let request { reader.scrollTo(request.id, anchor: .center) }

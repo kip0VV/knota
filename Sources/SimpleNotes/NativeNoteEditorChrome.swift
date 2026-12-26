@@ -322,8 +322,8 @@ final class WorkspaceQuickLibrarySearch: NSObject, NSSearchFieldDelegate,
     table.onChoose = { [weak self] in if let self { self.choose(row: self.table.selectedRow) } }
     table.onCancel = { [weak self] in self?.cancel(nil) }
     table.dataSource = self; table.delegate = self
-    let scroll = NSScrollView(); scroll.drawsBackground = false; scroll.borderType = .noBorder
-    scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.documentView = table
+    let scroll = OverlayThumbScrollView(); scroll.drawsBackground = false; scroll.borderType = .noBorder
+    scroll.documentView = table;scroll.installOverlayThumb()
     empty.textColor = .secondaryLabelColor; empty.font = .systemFont(ofSize: 13)
     for view in [search, scroll, empty] as [NSView] {
       view.translatesAutoresizingMaskIntoConstraints = false; body.addSubview(view)

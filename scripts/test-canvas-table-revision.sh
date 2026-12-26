@@ -11,7 +11,8 @@ source_files=()
 while IFS= read -r -d '' source_file; do
   source_files+=("$source_file")
 done < <(find "$project_root/Sources" -name '*.swift' ! -name main.swift -print0)
-xcrun swiftc -whole-module-optimization -num-threads 3 -swift-version 5 "${source_files[@]}" "$project_root/Tests/CanvasTableRevision/main.swift" \
+source "$project_root/scripts/qa-native-build.sh"
+qa_swiftc "$project_root" -whole-module-optimization -num-threads 3 -swift-version 5 "${source_files[@]}" "$project_root/Tests/CanvasTableRevision/main.swift" \
   -framework Cocoa -framework WebKit -framework QuartzCore -framework Carbon -framework UserNotifications \
   -framework CoreML -framework EventKit -o "$app/Contents/MacOS/CanvasTableRevisionTests"
 "$app/Contents/MacOS/CanvasTableRevisionTests"

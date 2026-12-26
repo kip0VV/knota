@@ -29,15 +29,44 @@ struct ProfileActivityEntry: Codable, Equatable, Identifiable {
   }
 }
 
+/// A credit-bearing day, not the underlying transition journal. Empty known
+/// days and days outside observed history have different meanings.
+struct ProfileActivityDay: Equatable {
+  enum State: Equatable { case outsidePeriod, beforeTracking, known, future }
+  let day: String
+  let state: State
+  let created: [ProfileActivityEntry]
+  let edited: [ProfileActivityEntry]
+  let completed: [ProfileActivityEntry]
+  var total: Int { created.count + edited.count + completed.count }
+  var entries: [ProfileActivityEntry] { created + edited + completed }
+}
+
 struct ProfileActivitySnapshot {
   let startedAt: Date?
-  let period: ProfileActivityPeriod
+  let trackingStartDay: String
+  let todayDay: String
+  let periodStartDay: String
+  let timeZoneID: String
   let created: [ProfileActivityEntry]
+  let edited: [ProfileActivityEntry]
   let completed: [ProfileActivityEntry]
   let activities: [ProfileActivityEntry]
   let activeDays: [String]
-  /// All recorded history for browsing the compact calendar.
+  /// The same 365 local dates as the totals, grouped by action day. No
+  /// expired entries, reopened tasks or duplicate same-day notes are exposed.
   let calendar: [String: [ProfileActivityEntry]]
+
+  func daySummary(for day: String) -> ProfileActivityDay {
+    let state: ProfileActivityDay.State = day > todayDay ? .future
+      : day < periodStartDay ? .outsidePeriod
+      : day < trackingStartDay ? .beforeTracking : .known
+    let entries = state == .known ? (calendar[day] ?? []) : []
+    return ProfileActivityDay(day: day, state: state,
+      created: entries.filter { $0.kind == .noteCreated },
+      edited: entries.filter { $0.kind == .noteEdited },
+      completed: entries.filter { $0.kind == .taskCompleted })
+  }
 }
 
 /// A successful, attributable action in the active, explicitly selected library.
@@ -54,6 +83,9 @@ struct ProfileActivityStore {
     let libraryID: UUID
     let scope: ProfileLibraryScope
     var startedAt: Date
+    // Older journals record the start instant but not its original local day.
+    // Once derived, the day stays stable when the device time zone changes.
+    var startedDay: String? = nil
     var entries: [ProfileActivityEntry]
   }
   private struct Target: Hashable {
@@ -92,7 +124,8 @@ struct ProfileActivityStore {
     return true
   }
 
-  private func mutate<T>(at now: Date, _ operation: (inout Journal) throws -> T) throws -> T {
+  private func mutate<T>(at now: Date, timeZone: TimeZone = .current,
+    _ operation: (inout Journal) throws -> T) throws -> T {
     guard now.timeIntervalSinceReferenceDate.isFinite, library.isFileURL else { throw LocalProfileError.invalid }
     let canonical = library.standardizedFileURL.resolvingSymlinksInPath()
     let root = open(canonical.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
@@ -118,18 +151,30 @@ struct ProfileActivityStore {
       let dataName = "profile-activity-\(scope.device)-\(scope.inode)-\(scope.birthSecond)-\(scope.birthNanosecond).json"
       let bytes = try LocalProfileStore.read(metadata, name: dataName, maxBytes: Self.limit)
       var journal = try bytes.map { try JSONDecoder().decode(Journal.self, from: $0) }
-        ?? Journal(schemaVersion: 1, profileID: profileID, libraryID: owner.libraryID, scope: scope, startedAt: now, entries: [])
+        ?? Journal(schemaVersion: 1, profileID: profileID, libraryID: owner.libraryID, scope: scope,
+          startedAt: now, startedDay: Self.day(now, timeZone: timeZone), entries: [])
       guard journal.schemaVersion == 1, journal.profileID == profileID, journal.libraryID == owner.libraryID, journal.scope == scope,
         journal.startedAt.timeIntervalSinceReferenceDate.isFinite,
+        journal.startedDay.map(Self.isValidDay) ?? true,
         Set(journal.entries.map(\.eventID)).count == journal.entries.count, journal.entries.allSatisfy(\.valid) else {
         throw LocalProfileError.invalid
       }
       let oldCount = journal.entries.count
       let oldStart = journal.startedAt
+      let oldStartDay = journal.startedDay
+      if journal.startedDay == nil {
+        // Legacy start instant has no zone metadata. Retain all authentic
+        // earlier-day events; never synthesize event counts from timestamps.
+        let fallback = Self.day(journal.startedAt, timeZone: timeZone)
+        journal.startedDay = min(fallback, journal.entries.map(\.day).min() ?? fallback)
+      }
       let result = try operation(&journal)
-      if bytes == nil || oldCount != journal.entries.count || oldStart != journal.startedAt {
+      if bytes == nil || oldCount != journal.entries.count || oldStart != journal.startedAt || oldStartDay != journal.startedDay {
         let data = try JSONEncoder().encode(journal)
         guard data.count <= Self.limit else { throw LocalProfileError.invalid }
+        guard try LocalProfileStore.read(metadata, name: dataName, maxBytes: Self.limit) == bytes else {
+          throw LocalProfileError.conflict
+        }
         try LocalProfileStore.write(metadata, name: dataName, data: data, exclusive: bytes == nil)
       }
       return result
@@ -137,18 +182,27 @@ struct ProfileActivityStore {
   }
 
   /// Initialize a known start date without manufacturing any activity.
-  func start(at now: Date = .now) throws { try mutate(at: now) { _ in () } }
+  func start(at now: Date = .now, timeZone: TimeZone = .current) throws {
+    try mutate(at: now, timeZone: timeZone) { _ in () }
+  }
+
+  private func include(_ entry: ProfileActivityEntry, in journal: inout Journal) {
+    journal.startedAt = min(journal.startedAt, entry.date)
+    journal.startedDay = min(journal.startedDay ?? entry.day, entry.day)
+    journal.entries.append(entry)
+  }
 
   func recordNote(id: UUID, created: Bool, at now: Date = .now, timeZone: TimeZone = .current) throws {
     let entry = ProfileActivityEntry(eventID: UUID(), id: id, targetKind: .note,
       kind: created ? .noteCreated : .noteEdited, date: now, day: Self.day(now, timeZone: timeZone))
-    let changed = try mutate(at: now) { state -> Bool in
+    guard entry.valid else { throw LocalProfileError.invalid }
+    let changed = try mutate(at: now, timeZone: timeZone) { state -> Bool in
       // Creation is one event for the entire identity. Edits are at most one
       // per note/day, independent of autosave cadence or window count.
       guard !state.entries.contains(where: {
         $0.id == id && $0.targetKind == .note && $0.kind == entry.kind && (created || $0.day == entry.day)
       }) else { return false }
-      state.entries.append(entry); return true
+      include(entry, in: &state); return true
     }
     if changed { NotificationCenter.default.post(name: Self.changed, object: nil) }
   }
@@ -159,12 +213,13 @@ struct ProfileActivityStore {
     guard targetKind != .note else { throw LocalProfileError.invalid }
     let entry = ProfileActivityEntry(eventID: eventID, id: id, targetKind: targetKind,
       kind: completed ? .taskCompleted : .taskReopened, date: now, day: Self.day(now, timeZone: timeZone))
-    let changed = try mutate(at: now) { state -> Bool in
+    guard entry.valid else { throw LocalProfileError.invalid }
+    let changed = try mutate(at: now, timeZone: timeZone) { state -> Bool in
       guard !state.entries.contains(where: { $0.eventID == eventID }) else { return false }
       // The authoritative planner supplies only confirmed transitions; a
       // genuine later completion remains creditable even if a separate import
       // or restored task changed its state without an observed reopen event.
-      state.entries.append(entry); return true
+      include(entry, in: &state); return true
     }
     if changed { NotificationCenter.default.post(name: Self.changed, object: nil) }
   }
@@ -187,55 +242,91 @@ struct ProfileActivityStore {
       var known = Set(state.entries.map(\.eventID))
       let additions = entries.filter { known.insert($0.eventID).inserted }
       guard !additions.isEmpty else { return false }
-      if let earliest = additions.map(\.date).min() { state.startedAt = min(state.startedAt, earliest) }
-      state.entries.append(contentsOf: additions)
+      for entry in additions { include(entry, in: &state) }
       return true
     }
     if changed { NotificationCenter.default.post(name: Self.changed, object: nil) }
   }
 
-  /// Completed counts reflect *current live* completed task/card IDs, while
-  /// creation and calendars describe recorded history (deleted targets may
-  /// be unavailable in the UI). No count uses file counts or modification dates.
-  func snapshot(period: ProfileActivityPeriod, completedTaskIDs: Set<UUID>,
+  /// Daily credit is the sole source of all three totals, heatmap intensity
+  /// and day detail. Edits count unique note/day, excluding the creation day.
+  /// A completed task contributes to exactly one day of its latest observed
+  /// completion run, only if still completed in the authoritative live store.
+  /// Reopened/deleted tasks do not inflate any past day. The raw journal and
+  /// original action dates are retained for audit/compatibility, not exposed.
+  /// A rolling 365 local calendar dates, including today. Older events may
+  /// still be needed to deduplicate identity/transition history internally,
+  /// but no older credit leaves this snapshot.
+  static let annualDayCount = 365
+  func snapshot(completedTaskIDs: Set<UUID>,
     completedDateCardIDs: Set<UUID> = [], now: Date = .now, timeZone: TimeZone = .current) throws -> ProfileActivitySnapshot {
-    try mutate(at: now) { state in
+    try mutate(at: now, timeZone: timeZone) { state in
       var calendar = Calendar(identifier: .gregorian); calendar.timeZone = timeZone
       let today = Self.day(now, timeZone: timeZone)
-      let duration: Int
-      switch period { case .week: duration = 7; case .month: duration = 30; case .allTime: duration = 0 }
-      let first = duration > 0
-        ? calendar.date(byAdding: .day, value: 1-duration, to: calendar.startOfDay(for: now)).map { Self.day($0, timeZone: timeZone) }
-        : nil
-      func inPeriod(_ event: ProfileActivityEntry) -> Bool {
-        event.day <= today && (first.map { event.day >= $0 } ?? true)
-      }
-      let history = state.entries.enumerated().filter { $0.element.day <= today }
-        .sorted { a, b in a.element.date == b.element.date ? a.offset > b.offset : a.element.date > b.element.date }
-        .map(\.element)
-      struct DayAction: Hashable {
-        let target: Target
+      let trackingStart = state.startedDay ?? Self.day(state.startedAt, timeZone: timeZone)
+      let periodStart = calendar.date(byAdding: .day, value: 1-Self.annualDayCount,
+        to: calendar.startOfDay(for: now)).map { Self.day($0, timeZone: timeZone) } ?? today
+
+      struct NoteDay: Hashable {
+        let id: UUID
         let day: String
-        let kind: ProfileActivityKind
+        init(_ entry: ProfileActivityEntry) { id = entry.id; day = entry.day }
       }
-      var seenDayActions = Set<DayAction>()
-      let summarizedHistory = history.filter {
-        seenDayActions.insert(DayAction(target: Target($0), day: $0.day, kind: $0.kind)).inserted
+      // Preserve captured event-local day even when the device changes zone;
+      // current zone determines today and the rolling window boundaries.
+      // Actual time also excludes accidentally future events on today's date.
+      let history = state.entries.enumerated().filter {
+        $0.element.date <= now && $0.element.day <= today
+      }.sorted { a, b in
+        a.element.date == b.element.date ? a.offset < b.offset : a.element.date < b.element.date
+      }.map(\.element)
+      var creation = [UUID: ProfileActivityEntry]()
+      var editing = [NoteDay: ProfileActivityEntry]()
+      var taskState = [Target: ProfileActivityEntry]()
+      for event in history {
+        switch event.kind {
+        case .noteCreated:
+          // An identity is created once, even if an old journal is replayed.
+          if creation[event.id] == nil { creation[event.id] = event }
+        case .noteEdited:
+          editing[NoteDay(event)] = event
+        case .taskCompleted, .taskReopened:
+          let target = Target(event)
+          // Consecutive same-state observations (different event IDs possible
+          // across windows) are not another transition or a shifted day.
+          // An actual reopen followed by completion starts a new run.
+          if taskState[target]?.kind != event.kind { taskState[target] = event }
+        }
       }
-      let periodEvents = summarizedHistory.filter(inPeriod)
-      var noteIDs = Set<UUID>()
-      let created = periodEvents.filter { $0.kind == .noteCreated && noteIDs.insert($0.id).inserted }
-      var seenTasks = Set<Target>()
-      let completed = history.filter { event in
-        guard event.targetKind != .note, seenTasks.insert(Target(event)).inserted,
-          event.kind == .taskCompleted, inPeriod(event) else { return false }
+      let creationDays = Set(creation.values.map(NoteDay.init))
+      let edits = editing.values.filter { !creationDays.contains(NoteDay($0)) }
+      let completed = taskState.values.filter { event in
+        guard event.kind == .taskCompleted else { return false }
         return event.targetKind == .dayTask ? completedTaskIDs.contains(event.id) : completedDateCardIDs.contains(event.id)
       }
-      return ProfileActivitySnapshot(startedAt: state.startedAt, period: period,
-        created: created, completed: completed, activities: periodEvents,
-        activeDays: Array(Set(periodEvents.filter { $0.kind.isActivity }.map(\.day))).sorted(),
-        calendar: Dictionary(grouping: summarizedHistory, by: \.day))
+      let credits = (Array(creation.values) + edits + completed).sorted {
+        // Deterministic ordering from immutable events, even when dictionary
+        // iteration order differs; list and grid share the same snapshot.
+        if $0.date != $1.date { return $0.date > $1.date }
+        return $0.eventID.uuidString < $1.eventID.uuidString
+      }
+      let periodEvents = credits.filter { $0.day >= periodStart && $0.day <= today && $0.day >= trackingStart }
+      return ProfileActivitySnapshot(startedAt: state.startedAt, trackingStartDay: trackingStart,
+        todayDay: today, periodStartDay: periodStart, timeZoneID: timeZone.identifier,
+        created: periodEvents.filter { $0.kind == .noteCreated },
+        edited: periodEvents.filter { $0.kind == .noteEdited },
+        completed: periodEvents.filter { $0.kind == .taskCompleted },
+        activities: periodEvents, activeDays: Array(Set(periodEvents.map(\.day))).sorted(),
+        calendar: Dictionary(grouping: periodEvents, by: \.day))
     }
+  }
+
+  /// Legacy callers and persisted week/month/all-time preferences remain
+  /// decodable, but no longer select a different or longer data window.
+  func snapshot(period _: ProfileActivityPeriod, completedTaskIDs: Set<UUID>,
+    completedDateCardIDs: Set<UUID> = [], now: Date = .now, timeZone: TimeZone = .current) throws -> ProfileActivitySnapshot {
+    try snapshot(completedTaskIDs: completedTaskIDs, completedDateCardIDs: completedDateCardIDs,
+      now: now, timeZone: timeZone)
   }
 }
 

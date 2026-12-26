@@ -26,7 +26,8 @@ for path in sorted(files,key=lambda p:p.relative_to(root).as_posix()):
     digest.update(hashlib.sha256(path.read_bytes()).digest())
 print("Production sources and renderer resources SHA256:",digest.hexdigest())
 FINGERPRINT
-xcrun swiftc -whole-module-optimization -num-threads 2 -swift-version 5 ${flags[@]+"${flags[@]}"} "${files[@]}" "$here/main.swift" -framework Cocoa -framework WebKit -framework QuartzCore -framework Carbon -framework UserNotifications -framework CoreML -framework EventKit -framework Security -framework LocalAuthentication -o "$app/Contents/MacOS/KnotaVisual" 2>&1 | tee "$out/build.log"
+source "$project/scripts/qa-native-build.sh"
+qa_swiftc "$code" -whole-module-optimization -num-threads 2 -swift-version 5 ${flags[@]+"${flags[@]}"} "${files[@]}" "$here/main.swift" -framework Cocoa -framework WebKit -framework QuartzCore -framework Carbon -framework UserNotifications -framework CoreML -framework EventKit -framework Security -framework LocalAuthentication -o "$app/Contents/MacOS/KnotaVisual" 2>&1 | tee "$out/build.log"
 export KNOTA_WINDOW_QA_SNAPSHOTS="$out/snapshots" KNOTA_WINDOW_QA_FIXTURE="$(mktemp -d /tmp/KnotaWindowVisuals-XXXXXXXX)"
 cleanup() {
   case "$KNOTA_WINDOW_QA_FIXTURE" in /tmp/KnotaWindowVisuals-????????) [[ ! -L "$KNOTA_WINDOW_QA_FIXTURE" ]] && /bin/rm -rf -- "$KNOTA_WINDOW_QA_FIXTURE";; esac

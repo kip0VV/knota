@@ -152,9 +152,9 @@ final class RemindersWindowController: NSWindowController, NSTableViewDataSource
     table.target = self; table.action = #selector(showDetails); table.doubleAction = #selector(openSelected)
     table.setAccessibilityLabel("Все активные напоминания")
     let menu = NSMenu(); menu.delegate = self; table.menu = menu
-    let scroll = NSScrollView()
-    scroll.hasVerticalScroller = true; scroll.drawsBackground = false
-    scroll.documentView = table
+    let scroll = OverlayThumbScrollView()
+    scroll.drawsBackground = false
+    scroll.documentView = table;scroll.installOverlayThumb()
     let list = NSView(); surface(list)
     empty.textColor = .secondaryLabelColor; empty.font = .systemFont(ofSize: 13)
     empty.alignment = .center; empty.maximumNumberOfLines = 3

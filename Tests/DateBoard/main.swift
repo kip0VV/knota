@@ -66,7 +66,7 @@ check(notes.dateBoardController == nil && application.windows.count == appWindow
 notes.menuDidClose(notes.notesActionsMenu!)
 check(!notes.menuTracking, "Menu tracking ends")
 notes.setMenuVisible(false)
-check(notes.floatingWorkspace?.viewMenu.items.contains { $0.representedObject as? String == "board" } == true, "Canvas is always reachable from native View menu")
+check(notes.floatingWorkspace?.viewMenu.items.first{$0.title=="Панели"}?.submenu?.items.contains { $0.representedObject as? String == "board" } == true, "Canvas is always reachable from native View menu")
 notes.setMenuVisible(true, animated: true)
 check(!notes.sidebarView.isHidden && notes.mainTrailing.constant < 0, "Sidebar opens synchronously")
 notes.setMenuVisible(false, animated: true)
@@ -75,6 +75,13 @@ notes.showDateBoard()
 guard let board = notes.dateBoardController else { fatalError() }
 spin()
 check(board.scroll.window === notes.window && board.window?.isVisible == false, "Canvas opens in the workspace")
+board.scroll.tile();board.scroll.reflectScrolledClipView(board.scroll.contentView)
+let boardClip=board.scroll.contentView,boardDocument=boardClip.documentRect
+check(!board.scroll.hasVerticalScroller && !board.scroll.hasHorizontalScroller &&
+  board.scroll.overlayThumb.superview===board.scroll && board.scroll.horizontalOverlayThumb.superview===board.scroll &&
+  (boardDocument.height>boardClip.bounds.height+0.5 ? abs(board.scroll.overlayThumb.thumbRect.width-2.5)<0.01:board.scroll.overlayThumb.isHidden) &&
+  (boardDocument.width>boardClip.bounds.width+0.5 ? abs(board.scroll.horizontalOverlayThumb.thumbRect.height-2.5)<0.01:board.scroll.horizontalOverlayThumb.isHidden),
+  "Real Date Board preserves both scrolling axes with only thin accent overlay thumbs when content overflows")
 check(board.cards == [first], "Integrated board loads data")
 check(board.todayLabel.stringValue == DayPlanCalendar.label(Date(), template: "EEEE d MMMM"),
       "Date bar shows the current local date in the integrated workspace")
