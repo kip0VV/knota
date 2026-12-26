@@ -25,15 +25,41 @@ xcrun swiftc -whole-module-optimization -num-threads 3 -swift-version 5 "${sourc
   -framework CoreML -framework EventKit -o "$test_app/Contents/MacOS/BottomMapAcceptance" 2>&1 | tee "$qa/build.log"
 export BOTTOM_MAP_SNAPSHOTS="${BOTTOM_MAP_SNAPSHOTS:-$qa/snapshots}"
 mkdir -p "$BOTTOM_MAP_SNAPSHOTS"
+# A hung GUI process is a failed test, not permission to wait for the full
+# GitHub job timeout. Capture its stack before terminating the synthetic app.
+run_qa() {
+  local label="$1"; shift
+  python3 -u - "$qa/$label.sample.txt" "$test_app/Contents/MacOS/BottomMapAcceptance" "$@" <<'PYTHON'
+import subprocess, sys
+sample_path, *command = sys.argv[1:]
+process = subprocess.Popen(command)
+try:
+    sys.exit(process.wait(timeout=480))
+except subprocess.TimeoutExpired:
+    print(f"FAIL: native acceptance process exceeded 480 seconds (pid {process.pid})", flush=True)
+    try:
+        subprocess.run(["/usr/bin/sample", str(process.pid), "3", "1", "-file", sample_path],
+                       timeout=15, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(f"Unable to collect native stack: {error}", flush=True)
+    process.terminate()
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+    sys.exit(124)
+PYTHON
+}
 if [[ "${1:-}" == "--restart-only" ]]; then
   shift
 else
-  "$test_app/Contents/MacOS/BottomMapAcceptance" "$@" 2>&1 | tee "$qa/acceptance.log"
+  run_qa acceptance "$@" 2>&1 | tee "$qa/acceptance.log"
 fi
 # Two genuinely separate app processes sharing only the dedicated test domain
 # and a guarded, script-created temp library. Both terminate before cleanup.
 restart_fixture="$(mktemp -d /tmp/knota-bottom-map-restart.XXXXXX)"
 trap 'rm -rf -- "$restart_fixture"' EXIT
 export BOTTOM_MAP_RESTART_FIXTURE="$restart_fixture"
-"$test_app/Contents/MacOS/BottomMapAcceptance" --restart-seed 2>&1 | tee "$qa/restart-seed.log"
-"$test_app/Contents/MacOS/BottomMapAcceptance" --restart-check 2>&1 | tee "$qa/restart-check.log"
+run_qa restart-seed --restart-seed 2>&1 | tee "$qa/restart-seed.log"
+run_qa restart-check --restart-check 2>&1 | tee "$qa/restart-check.log"

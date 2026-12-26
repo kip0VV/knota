@@ -566,14 +566,37 @@ func chooseDropdown(_ title:String)->Bool {
   guard matches.count==1,matches[0].isEnabled else{return false}
   matches[0].performClick(nil);spin();return true
 }
-func confirm(_ title:String,_ operation:()->Void)->Bool{
-  var clicked=false
-  DispatchQueue.main.asyncAfter(deadline:.now()+0.12){
-    guard let modal=NSApp.modalWindow,let target=surfaces(modal).compactMap({$0 as? NSButton}).first(where:{$0.title==title}) else{return}
-    clicked=true;target.performClick(nil)
+// A native modal panel runs a separate run-loop mode. DispatchQueue.main
+// callbacks can starve there on a hosted macOS runner. Poll in the actual
+// modal mode and send the real enabled button's target/action (no synthetic
+// response code, no mouse-tracking animation). Bound a missing modal/button.
+func driveModal(_ label:String,_ operation:()->Void,respond:@escaping (NSWindow)->Bool)->Bool {
+  var answered=false
+  let deadline=ProcessInfo.processInfo.systemUptime+8
+  let timer=Timer(timeInterval:0.05,repeats:true){ timer in
+    guard let modal=NSApp.modalWindow else{return}
+    if ProcessInfo.processInfo.systemUptime>=deadline {
+      print("MODAL TIMEOUT: " + label)
+      timer.invalidate();NSApp.abortModal();return
+    }
+    if respond(modal){answered=true;timer.invalidate()}
   }
-  DispatchQueue.main.asyncAfter(deadline:.now()+2){if !clicked && NSApp.modalWindow != nil {NSApp.abortModal()}}
-  operation();spin();check(clicked,"Actual confirmation clicked: "+title);return clicked
+  RunLoop.current.add(timer,forMode:.modalPanel)
+  RunLoop.current.add(timer,forMode:.common)
+  defer{timer.invalidate()}
+  operation();spin();return answered
+}
+func activateModalButton(_ button:NSButton)->Bool {
+  guard button.isEnabled,let action=button.action else{return false}
+  print("MODAL ACTION: " + button.title)
+  return NSApp.sendAction(action,to:button.target,from:button)
+}
+func confirm(_ title:String,_ operation:()->Void)->Bool{
+  let clicked=driveModal(title,operation){modal in
+    guard let target=surfaces(modal).compactMap({$0 as? NSButton}).first(where:{$0.title==title && $0.isEnabled}) else{return false}
+    return activateModalButton(target)
+  }
+  check(clicked,"Actual confirmation clicked: "+title);return clicked
 }
 func openFromLibrary(_ url:URL)->Bool{
   guard let n=app.findNode(url,in:app.tree) else{return false}
@@ -724,16 +747,13 @@ let isolatedNote=emptyRoot.appendingPathComponent("Чистая библиоте
 try "Новая библиотека без карт".write(to:isolatedNote,atomically:true,encoding:.utf8)
 precondition(!WidgetBoardBridge.available,"Refusing library switch with an available shared widget bridge")
 func chooseLibrary(_ url:URL)->Bool{
-  var confirmed=false
-  DispatchQueue.main.asyncAfter(deadline:.now()+0.18){
-    guard let panel=NSApp.modalWindow as? NSOpenPanel else{return}
-    panel.directoryURL=url
-    if let target=surfaces(panel).compactMap({$0 as? NSButton}).first(where:{$0.title==panel.prompt && $0.isEnabled}){
-      confirmed=true;target.performClick(nil)
-    }
+  var configured=false
+  _ = driveModal("Выбор библиотеки",{app.chooseStorage()}){modal in
+    guard let panel=modal as? NSOpenPanel else{return false}
+    if !configured{configured=true;panel.directoryURL=url}
+    guard let target=surfaces(panel).compactMap({$0 as? NSButton}).first(where:{$0.title==panel.prompt && $0.isEnabled}) else{return false}
+    return activateModalButton(target)
   }
-  DispatchQueue.main.asyncAfter(deadline:.now()+2.5){if !confirmed && NSApp.modalWindow != nil{NSApp.abortModal()}}
-  app.chooseStorage();spin()
   return app.root.standardizedFileURL.path==url.standardizedFileURL.path
 }
 let switchOldCamera=lower.viewport
@@ -772,15 +792,13 @@ if openFromLibrary(road){
 }else{check(false,"Open original note after returning library")}
 // Exercise remaining old full-graph commands against disposable synthetic map.
 func nameAlert(_ value:String,_ operation:()->Void)->Bool {
-  var confirmed=false
-  DispatchQueue.main.asyncAfter(deadline:.now()+0.12){
-    guard let modal=NSApp.modalWindow,
-      let field=surfaces(modal).compactMap({$0 as? NSTextField}).first(where:{$0.isEditable}),
-      let save=surfaces(modal).compactMap({$0 as? NSButton}).first(where:{$0.title=="Сохранить"}) else{return}
-    field.stringValue=value;field.currentEditor()?.string=value;confirmed=true;save.performClick(nil)
+  let confirmed=driveModal("Имя: "+value,operation){modal in
+    guard let field=surfaces(modal).compactMap({$0 as? NSTextField}).first(where:{$0.isEditable}),
+      let save=surfaces(modal).compactMap({$0 as? NSButton}).first(where:{$0.title=="Сохранить" && $0.isEnabled}) else{return false}
+    field.stringValue=value;field.currentEditor()?.string=value
+    return activateModalButton(save)
   }
-  DispatchQueue.main.asyncAfter(deadline:.now()+2){if !confirmed && NSApp.modalWindow != nil {NSApp.abortModal()}}
-  operation();spin();check(confirmed,"Actual name alert filled and confirmed: "+value);return confirmed
+  check(confirmed,"Actual name alert filled and confirmed: "+value);return confirmed
 }
 let disposableMapName="Карта для проверки команд"
 let renamedDisposableMap="Переименованная проверочная карта"

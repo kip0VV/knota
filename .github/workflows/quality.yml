@@ -188,6 +188,7 @@ jobs:
             build/bottom-map-qa/restart-seed.log
             build/bottom-map-qa/restart-check.log
             build/bottom-map-qa/build.log
+            build/bottom-map-qa/*.sample.txt
             build/bottom-map-qa/snapshots/*.png
             build/controls-audit-result.txt
             build/controls-audit/*.png
