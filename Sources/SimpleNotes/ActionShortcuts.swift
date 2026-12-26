@@ -182,7 +182,7 @@ extension NotesApp {
   }
 
   func menuDocumentURL() -> URL? {
-    if window.firstResponder === outline, outline.selectedRow >= 0, let node = outline.item(atRow: outline.selectedRow) as? NoteNode {
+    if window.isKeyWindow, window.firstResponder === outline, outline.selectedRow >= 0, let node = outline.item(atRow: outline.selectedRow) as? NoteNode {
       return node.url
     }
     return currentURL
@@ -250,16 +250,18 @@ extension NotesApp {
   func installActionKeyMonitor() {
     if let monitor = actionKeyMonitor { NSEvent.removeMonitor(monitor) }
     actionKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-      guard let self = self, self.window.isKeyWindow, NSApp.modalWindow == nil,
-        event.window == nil || event.window === self.window
-      else { return event }
+      guard let self = self, !self.profileAccessBlocked, NSApp.modalWindow == nil else { return event }
+      let active = self.floatingWorkspace?.independentEditorWindow?.isKeyWindow == true
+        ? self.floatingWorkspace?.independentEditorWindow : self.window
+      guard let active, active.isKeyWindow, active.attachedSheet == nil,
+        event.window == nil || event.window === active else { return event }
       let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
       if event.keyCode == 53, flags.isEmpty, self.readingFocus.isActive,
-        self.window.attachedSheet == nil {
+        active.attachedSheet == nil {
         self.leaveReadingFocus()
         return nil
       }
-      if flags.isEmpty, self.nativeLibraryRowsActive, self.window.firstResponder === self.outline,
+      if flags.isEmpty, self.nativeLibraryRowsActive, active.firstResponder === self.outline,
         event.keyCode == 36 || event.keyCode == 76 {
         self.openSelection()
         return nil
@@ -432,11 +434,12 @@ extension NotesApp {
   }
 
   @objc func performNoteAction(_ sender: NSMenuItem) {
+    guard allowProfileContent() else { return }
     guard let id = sender.representedObject as? String,
       let action = noteActions.first(where: { $0.id == id })
     else { return }
     if let workspace = floatingWorkspace, workspace.isFullPlanningVisible {
-      if ["search", "editor", "preview", "readingFocus", "noteFind", "new"].contains(id) { showWorkArea() }
+      if ["editor", "preview", "readingFocus", "noteFind", "new"].contains(id) { showWorkArea() }
       else if action.formatTag != nil || ["save", "rename", "duplicate", "trash", "reminder", "cancelReminder", "noteToDateBoard", "actions", "folder", "noteFindNext", "noteFindPrevious", "zoomIn", "zoomOut", "zoomReset"].contains(id) { return }
     }
     // When deletion leaves no active document, only explicit creation or
@@ -448,9 +451,9 @@ extension NotesApp {
     if isBoardWorkspaceActive {
       if action.formatTag != nil || ["preview", "editor", "readingFocus", "noteFind", "noteFindNext", "noteFindPrevious"].contains(id) { return }
     }
-    if isHomeVisible && !["new", "refresh", "theme", "dates", "notifications", "autoHide"].contains(id) { showWorkArea() }
+    if isHomeVisible && !["new", "refresh", "theme", "dates", "notifications", "autoHide", "search"].contains(id) { showWorkArea() }
     if readingFocus.isActive && !["readingFocus", "preview", "editor", "save", "zoomIn", "zoomOut", "zoomReset",
-      "noteFindNext", "noteFindPrevious", "dates", "theme", "refresh"].contains(id) {
+      "noteFindNext", "noteFindPrevious", "dates", "theme", "refresh", "search"].contains(id) {
       leaveReadingFocus()
     }
     if let workspace = floatingWorkspace, workspace.isPlanningInputFocused {
@@ -477,7 +480,7 @@ extension NotesApp {
       formatText(control)
       return
     }
-    if quickMode && !["new", "save", "normalWindow", "zoomIn", "zoomOut", "zoomReset", "refresh", "preview", "editor"].contains(id) {
+    if quickMode && !["new", "save", "normalWindow", "zoomIn", "zoomOut", "zoomReset", "refresh", "preview", "editor", "search"].contains(id) {
       expandQuickNote()
     }
     switch id {
@@ -491,6 +494,7 @@ extension NotesApp {
     case "noteFindNext": nextNoteMatch()
     case "noteFindPrevious": previousNoteMatch()
     case "search":
+      if let workspace = floatingWorkspace { workspace.openQuickLibrarySearch(); return }
       if nativeLibraryRowsActive { focusNativeLibrarySearch(); return }
       suppressHoverUntil = Date().addingTimeInterval(2)
       manualRevealUntil = Date().addingTimeInterval(2)
@@ -527,7 +531,7 @@ extension NotesApp {
   func performFileShortcut(_ id: String) {
     let selected =
       outline.selectedRow >= 0 ? outline.item(atRow: outline.selectedRow) as? NoteNode : nil
-    let url = window.firstResponder === outline ? selected?.url : currentURL
+    let url = window.isKeyWindow && window.firstResponder === outline ? selected?.url : currentURL
     guard let url = url else {
       showError("Выбери запись или папку в меню. Для текущей заметки сначала сохрани текст.")
       return
@@ -544,6 +548,7 @@ extension NotesApp {
       }
       if id == "reminder" { contextReminder(item) } else { contextCancelReminder(item) }
     case "actions":
+      if url == currentURL, floatingWorkspace?.showDocumentActionsFromShortcut() == true { return }
       suppressHoverUntil = Date().addingTimeInterval(2)
       manualRevealUntil = Date().addingTimeInterval(2)
       setMenuVisible(true)

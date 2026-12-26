@@ -72,18 +72,39 @@ func selectPicker(owner:NSWindow,title:String){
 func maps()->[NSWindow]{ NSApp.windows.filter{$0.isVisible && $0.identifier?.rawValue=="connectionsMapWindow"} }
 func makeMap(_ w:NSWindow){
   click("connectionsMapActions",w)
-  var done=false
-  let deadline=ProcessInfo.processInfo.systemUptime+8
+  var done=false, polls=0
+  weak var observedModal:NSWindow?
+  let began=ProcessInfo.processInfo.systemUptime
+  var firstObservedAt:TimeInterval=0
   let timer=Timer(timeInterval:0.05,repeats:true){timer in
-    guard let modal=NSApp.modalWindow,let content=modal.contentView else{return}
-    if ProcessInfo.processInfo.systemUptime>=deadline {timer.invalidate();NSApp.abortModal();return}
-    let list=views(content)
-    guard let field=list.compactMap({$0 as? NSTextField}).first(where:{$0.isEditable}),
-      let button=list.compactMap({$0 as? NSButton}).first(where:{$0.title=="Сохранить" && $0.isEnabled}),let command=button.action else{return}
-    field.stringValue="Карта двух типов";field.currentEditor()?.string=field.stringValue
-    print("MODAL ACTION: "+button.title)
-    done=NSApp.sendAction(command,to:button.target,from:button)
-    if done{timer.invalidate()}
+    guard let modal=NSApp.modalWindow else{observedModal=nil;return}
+    let now=ProcessInfo.processInfo.systemUptime
+    if observedModal !== modal {
+      observedModal=modal;firstObservedAt=now;polls=0
+      print("MODAL OBSERVED: window \(modal.windowNumber), visible=\(modal.isVisible), after \(now-began)s")
+    }
+    polls+=1
+    let list=modal.contentView.map(views) ?? []
+    let fields=list.compactMap{$0 as? NSTextField}.filter{$0.isEditable && !$0.isHiddenOrHasHiddenAncestor && $0.window === modal}
+    let buttons=list.compactMap{$0 as? NSButton}
+    let describe={buttons.map{"\($0.title)[AX=\($0.accessibilityLabel() ?? "-"), enabled=\($0.isEnabled), visible=\(!$0.isHiddenOrHasHiddenAncestor), action=\($0.action.map{NSStringFromSelector($0)} ?? "-")]"
+      }.joined(separator:", ")}
+    // A ready real control must be tried before timing out. The first run-loop
+    // callback may arrive late on a busy CI runner.
+    if modal.isVisible,let field=fields.first,
+      let button=buttons.first(where:{$0.title=="Сохранить" && $0.isEnabled && !$0.isHiddenOrHasHiddenAncestor && $0.window === modal}),
+      let command=button.action {
+      field.stringValue="Карта двух типов";field.currentEditor()?.string=field.stringValue
+      print("MODAL ACTION: \(button.title), poll=\(polls), observed=\(now-firstObservedAt)s, elapsed=\(now-began)s")
+      done=NSApp.sendAction(command,to:button.target,from:button)
+      if done{timer.invalidate();return}
+    }
+    if polls==1 {print("MODAL WAIT: expecting Сохранить, fields=\(fields.count), buttons: \(describe())")}
+    if ProcessInfo.processInfo.systemUptime-firstObservedAt>=8 {
+      print("MODAL TIMEOUT: Сохранить, polls=\(polls), fields=\(fields.count), buttons: \(describe())")
+      print(Thread.callStackSymbols.prefix(16).joined(separator:"\n"))
+      timer.invalidate();NSApp.abortModal()
+    }
   }
   RunLoop.current.add(timer,forMode:.modalPanel)
   RunLoop.current.add(timer,forMode:.common)
@@ -192,14 +213,27 @@ try capture(main,"home-capture-idle.png")
 check(captureField.currentEditor()==nil && abs(idleWidth-1)<0.1,"Home capture idle returns neutral outline")
 click("nativeHomeNotes",main);app.openNote(note);spin()
 check(!app.isHomeVisible && app.currentURL==note && app.nativeLibraryNavigation?.scope == .all && app.currentDocumentKind == .note,"Notes direction opens actual text list")
-let homeControl=find("workspaceHome",main) as! ModernButton, libraryControl=find("standardListToggle",main) as! ModernButton
-check(homeControl.title=="Главная" && homeControl.image != nil && homeControl.compactTitlebar && homeControl.bounds.width==homeControl.intrinsicContentSize.width,"Home icon and label are one compact button")
-check(libraryControl.title=="Библиотека" && libraryControl.image != nil && libraryControl.compactTitlebar && libraryControl.bounds.width==libraryControl.intrinsicContentSize.width,"Actual right titlebar button is explicitly labelled")
-let rightFrame=libraryControl.convert(libraryControl.bounds,to:nil)
-print("Titlebar Home=\(homeControl.convert(homeControl.bounds,to:nil)); library=\(rightFrame); window=\(main.frame.width)")
-check(main.frame.width-rightFrame.maxX < 16,"Library toggle is near right edge")
-click("standardListToggle",main);check(ws.sidebar.isHidden,"Actual titlebar library button hides library")
-click("standardListToggle",main);check(!ws.sidebar.isHidden,"Actual titlebar library button restores library")
+let titleNavigation = ["standardListToggle","noteMapBack","noteMapForward","workspaceHome"].map { find($0,main) as! ModernButton }
+let libraryControl = titleNavigation[0]
+let accessory = main.titlebarAccessoryViewControllers.first { controller in titleNavigation.allSatisfy { $0.isDescendant(of:controller.view) } }
+check(accessory?.layoutAttribute == .left,"All four navigation buttons share the leading native titlebar accessory")
+for (control,label) in zip(titleNavigation,["Библиотека","Назад","Вперёд","Главная"]) {
+  check(control.title.isEmpty && control.imagePosition == .imageOnly && control.image != nil && control.toolTip==label &&
+        !(control.accessibilityLabel() ?? "").isEmpty && abs(control.bounds.width-ModernSpacing.compactControl)<=1,
+        "Compact navigation: image, accessible action, tooltip and hit area for "+label)
+}
+let titleFrames=titleNavigation.map { $0.convert($0.bounds,to:nil) }
+for (left,right) in zip(titleFrames,titleFrames.dropFirst()) {
+  check(abs(right.minX-left.maxX-ModernSpacing.xs)<=1 && abs(left.midY-right.midY)<=1,
+        "Left group: system-grid spacing and common baseline in actual window coordinates")
+}
+if let traffic=main.standardWindowButton(.zoomButton),!traffic.isHiddenOrHasHiddenAncestor {
+  let trafficRect=traffic.convert(traffic.bounds,to:nil)
+  check(titleFrames[0].minX>=trafficRect.maxX-1,"Leading controls do not overlap the traffic lights")
+}
+check(titleFrames[0].minX<160 && titleFrames[3].maxX<main.frame.width/2,"Navigation stays grouped at the leading edge")
+click("standardListToggle",main);check(ws.sidebar.isHidden && libraryControl.accessibilityLabel()=="Показать библиотеку","Actual titlebar library button hides library and announces how to restore it")
+click("standardListToggle",main);check(!ws.sidebar.isHidden && libraryControl.accessibilityLabel()=="Скрыть библиотеку","Actual titlebar library button restores library and describes its new action")
 if let top=main.contentView?.superview, let output=ProcessInfo.processInfo.environment["NAVIGATION_SNAPSHOTS"] {
   for theme in ["light", "dark"] {
     defaults.set(theme,forKey:"appearance");app.applyTheme();spin()

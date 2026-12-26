@@ -1,0 +1,57 @@
+Sources/SimpleNotes/ModernInterface.swift:684:10: warning: 'onChange(of:perform:)' was deprecated in macOS 14.0: Use `onChange` with a two or zero parameter action closure instead. [#DeprecatedDeclaration]
+682 |         .contentShape(Rectangle())
+683 |         .onHover { hovering = $0 }
+684 |         .onChange(of: windowState) { if $0 == .inactive { hovering=false } }
+    |          `- warning: 'onChange(of:perform:)' was deprecated in macOS 14.0: Use `onChange` with a two or zero parameter action closure instead. [#DeprecatedDeclaration]
+685 |     }
+686 |   }
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+PASS: Startup Home and graph ready
+PASS: Five actual enabled Home directions
+PASS: Five exact user-facing direction labels
+Home layout wide=true: frame=(0.0, 0.0, 1200.0, 800.0) cards=[(100.0, 144.0, 494.0, 178.0), (606.0, 144.0, 494.0, 178.0), (100.0, 334.0, 494.0, 178.0), (606.0, 334.0, 494.0, 178.0), (100.0, 524.0, 1000.0, 112.0)]
+PASS: Home cards follow the shared vertical 12pt guide
+PASS: Home two-column card gap follows the same grid
+PASS: Wide top row has equal Notes and Board cards
+PASS: Second row Plan and Dates
+PASS: Graph full-width third row
+PASS: Five actual enabled Home directions
+PASS: Five exact user-facing direction labels
+Home layout wide=false: frame=(0.0, 0.0, 640.0, 650.0) cards=[(16.0, 144.0, 608.0, 142.0), (16.0, 298.0, 608.0, 142.0), (16.0, 452.0, 608.0, 142.0), (16.0, 606.0, 608.0, 142.0), (16.0, 760.0, 608.0, 112.0)]
+PASS: Home cards follow the shared vertical 12pt guide
+PASS: Narrow Home has five stacked routes in reading order
+PASS: Narrow scroll reaches the actual fifth home card
+PASS: Five actual enabled Home directions
+PASS: Five exact user-facing direction labels
+Home layout wide=true: frame=(0.0, 0.0, 1200.0, 800.0) cards=[(100.0, 144.0, 494.0, 178.0), (606.0, 144.0, 494.0, 178.0), (100.0, 334.0, 494.0, 178.0), (606.0, 334.0, 494.0, 178.0), (100.0, 524.0, 1000.0, 112.0)]
+PASS: Home cards follow the shared vertical 12pt guide
+PASS: Home two-column card gap follows the same grid
+PASS: Wide top row has equal Notes and Board cards
+PASS: Second row Plan and Dates
+PASS: Graph full-width third row
+PASS: Five actual enabled Home directions
+PASS: Five exact user-facing direction labels
+Home layout wide=false: frame=(0.0, 0.0, 640.0, 650.0) cards=[(16.0, 144.0, 608.0, 142.0), (16.0, 298.0, 608.0, 142.0), (16.0, 452.0, 608.0, 142.0), (16.0, 606.0, 608.0, 142.0), (16.0, 760.0, 608.0, 112.0)]
+PASS: Home cards follow the shared vertical 12pt guide
+PASS: Narrow Home has five stacked routes in reading order
+PASS: Narrow scroll reaches the actual fifth home card
+Capture focused: key=false, responder=Optional(<NSTextView: 0xbba6b3800>
+    Frame = {{0.00, 0.00}, {918.00, 24.00}}, Bounds = {{0.00, 0.00}, {918.00, 24.00}}
+    Horizontally resizable: NO, Vertically resizable: YES
+    MinSize = {918.00, 24.00}, MaxSize = {40000.00, 40000.00}
+), currentEditor=true, width=1.0
+PASS: Home capture retains actual native field editor
+PASS: Inactive Home window correctly avoids false keyboard focus outline
+LIMITATION: synthetic main remained non-key; active 1.5–2pt focus visual not verified
+Capture idle: key=false, responder=Optional(<NSTextView: 0xbba6b3800>
+    Frame = {{22.00, 6.00}, {180.50, 16.00}}, Bounds = {{0.00, 0.00}, {180.50, 16.00}}
+    Horizontally resizable: NO, Vertically resizable: YES
+    MinSize = {180.50, 16.00}, MaxSize = {40000.00, 40000.00}
+), currentEditor=false, width=1.0
+PASS: Home capture idle returns neutral outline
+PASS: Enabled actual control: nativeHomeNotes
+PASS: Notes direction opens actual text list
+PASS: All four navigation buttons share the leading native titlebar accessory
+PASS: Compact navigation: image, accessible action, tooltip and hit area for Библиотека
+NavigationRevisionTests/main.swift:9: Fatal error: FAIL NavigationRevision 221: Compact navigation: image, accessible action, tooltip and hit area for Назад

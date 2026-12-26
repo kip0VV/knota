@@ -11,6 +11,8 @@ defer { defaults.removePersistentDomain(forName: domain); try? manager.removeIte
 let names = [("Идеи", "Сделать заметки проще и удобнее.\n\n## Что попробовать\n\n- [ ] Оставить больше места для текста\n- [ ] Сохранить расположение панелей"),
   ("Python", "Заметки по изучению, ссылки и идеи."), ("Обзор редизайна", "Что улучшилось, что ещё доработать."), ("План на выходные", "Поездка, дела, покупки.")]
 for (name, body) in names { try body.write(to: fixture.appendingPathComponent(name + ".md"), atomically: true, encoding: .utf8) }
+// A real distinct destination keeps the Move command meaningfully testable.
+try manager.createDirectory(at:fixture.appendingPathComponent("Архив",isDirectory:true), withIntermediateDirectories:true)
 let first = fixture.appendingPathComponent("Идеи.md")
 let overview = fixture.appendingPathComponent("Обзор редизайна.md")
 let overviewID = try NoteLinkIdentity.ensure(for: overview, root: fixture)
@@ -115,9 +117,9 @@ func captureMenu(_ button:NSButton,_ name:String) throws {
 func verifyNoteChrome(_ theme: String) throws {
   let read = find("noteReadingToggle") as! ModernButton
   let map = find("noteBottomMapToggle") as! ModernButton
-  let actions = ws.main.controls.arrangedSubviews.compactMap{$0 as? ModernButton}.first {
-    $0.accessibilityLabel() == "Действия с заметкой"
-  }!
+  guard let actions=find("noteDocumentTitle") as? ModernButton else { fatalError("Actual document title menu missing") }
+  verify(actions.title==first.deletingPathExtension().lastPathComponent && actions.accessibilityRole() == .popUpButton,
+         "The real filename, not a document heading or ellipsis, opens the accessible title menu")
   func buttonWidth(_ button: ModernButton) -> CGFloat { button.frame.width }
   func position(_ button: ModernButton) -> NSRect { button.convert(button.bounds, to: ws.main.header) }
   func menuRows() -> [NSButton] { dropdownRows(menuBody()!) }
@@ -158,9 +160,29 @@ func verifyNoteChrome(_ theme: String) throws {
   app.window.setContentSize(NSSize(width:1200,height:800)); spin()
   actions.performClick(nil); spin()
   let names = menuRows().compactMap{$0.accessibilityLabel()}
-  verify(names == ["Вид текста", "Режим фокуса", "Оглавление", "На полотно дат…", "История изменений…", "Экспорт PDF…"],
-         "Actual context menu has exact requested order without global board creation: \(names)")
+  let oldFav=app.isFavorite(first), oldPin=app.pinnedNotePaths.contains(app.relativePath(first))
+  let favTitle = oldFav ? "Убрать из избранного" : "В избранное"
+  let pinTitle = oldPin ? "Открепить заметку" : "Закрепить заметку"
+  verify(names == [favTitle,pinTitle,"Переименовать…","Переместить в…","Вид текста","Режим фокуса",
+    "Оглавление","Вынести в отдельное окно","История изменений…","Экспорт PDF…","Другие действия","Переместить в Корзину…"],
+    "Actual document title menu has the complete ordered groups without global board creation: \(names)")
   try capture(menuBody()!, "\(prefix)-\(theme)-note-actions.png")
+  select("Другие действия")
+  let extra=menuRows().compactMap{$0.accessibilityLabel()}
+  verify(extra == ["Назад","Показать в Finder","Не группировать","В граф связей…","Напомнить…","Создать копию","Цвет","На полотно дат…"],
+    "Previous map/date and contextual commands are actually reachable in their secondary group: \(extra)")
+  select("В граф связей…")
+  verify(menuRows().contains{($0.accessibilityLabel() ?? "").localizedCaseInsensitiveContains("нов")}, "Actual graph attachment offers creating a map")
+  select("Назад"); select("Назад")
+  select(favTitle)
+  verify(app.isFavorite(first) != oldFav && app.currentURL==first,"Favorite action changes only the open fixture document")
+  actions.performClick(nil);spin();select(oldFav ? "В избранное" : "Убрать из избранного")
+  verify(app.isFavorite(first)==oldFav,"Favorite is reversible from the same real title menu")
+  actions.performClick(nil);spin();select(pinTitle)
+  verify(app.pinnedNotePaths.contains(app.relativePath(first)) != oldPin && app.currentURL==first,"Pin action refers to the same current file")
+  actions.performClick(nil);spin();select(oldPin ? "Закрепить заметку" : "Открепить заметку")
+  verify(app.pinnedNotePaths.contains(app.relativePath(first))==oldPin,"Pin is reversible from the title menu")
+  actions.performClick(nil);spin()
   let initial = app.readableNoteWidth
   select("Вид текста")
   let choices = menuRows()

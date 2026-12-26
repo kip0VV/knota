@@ -106,5 +106,84 @@ window.setContentSize(NSSize(width:640,height:650));spin();ws.setSidebarVisible(
 let before=geometry();toggle.performClick(nil);spin();toggle.performClick(nil);spin();let after=geometry()
 check(abs(before[0]-after[0])<1 && abs(before[3]-after[3])<2,"Narrow library overlay does not resize or jump the preview")
 check((try? String(contentsOf:note,encoding:.utf8))==content,"Markdown source remains unchanged")
+// Measure a glyph (not just the containing heading) through fast geometry changes.
+// Keep an independent durable path so that a destroyed live Range cannot fake a pass.
+window.setContentSize(NSSize(width:1300,height:750)); spin(); ws.setSidebarVisible(false); spin()
+app.setNoteZoom(1); app.setReadableNoteWidth(true); spin(0.35)
+func snapshotReading(_ name:String) {
+ guard let dest=ProcessInfo.processInfo.environment["KNOTA_READING_ARTIFACTS"] else { return }
+ var done=false
+ let cfg=WKSnapshotConfiguration(); cfg.afterScreenUpdates=true
+ preview.takeSnapshot(with:cfg) { image,error in
+   if let data=image?.tiffRepresentation,let rep=NSBitmapImageRep(data:data),let png=rep.representation(using:.png,properties:[:]) {
+      try? png.write(to:URL(fileURLWithPath:dest).appendingPathComponent(name+".png"))
+   }; done=true
+ }
+ let timeout=Date().addingTimeInterval(3); while !done && Date()<timeout { spin(0.02) }
+}
+func pinReadingGlyph() -> Double {
+ _=eval("document.querySelectorAll('#body li')[55].scrollIntoView({block:'start'});scrollBy(0,20);true");spin(0.18)
+ return eval("""
+ (()=>{const a=captureNoteReadingAnchor(),r=a.range,n=r.startContainer,p=n.parentElement;
+ window.__beforeNode=n;
+ const ix=Array.from(document.querySelectorAll('#body li')).indexOf(p.closest('li')),off=r.startOffset;
+ window.__glyphTop=()=>{const t=document.querySelectorAll('#body li')[ix].firstChild,q=document.createRange();q.setStart(t,off);q.setEnd(t,off+1);return q.getBoundingClientRect().top;};
+ window.__probeSelection=()=>{const q=document.createRange();q.setStart(n,Math.min(n.length-8,off));q.setEnd(n,Math.min(n.length,off+6));getSelection().removeAllRanges();getSelection().addRange(q);return getSelection().toString()};
+ return window.__glyphTop();})()
+ """) as! Double
+}
+for (comfortable,width,scale) in [(true,1300.0,1.0),(false,1300.0,1.0),(true,960.0,1.5),(false,960.0,1.5)] {
+ window.setContentSize(NSSize(width:width,height:750));spin()
+ app.setNoteZoom(scale);spin(0.25)
+ app.setReadableNoteWidth(comfortable);spin(0.24)
+ let marker=pinReadingGlyph()
+ _=eval("window.__trace=[];window.__traceID=0;window.__sample=()=>{__trace.push([innerWidth,__glyphTop(),scrollY]);__traceID=requestAnimationFrame(__sample)};window.__sample();true")
+ for cycle in 0..<8 { ws.setSidebarVisible(cycle % 2 == 0);spin(0.012) }
+ spin(0.32)
+ let observed=eval("__glyphTop()") as! Double
+ let frames=eval("cancelAnimationFrame(__traceID);__trace") as! [[Double]]
+ print("TRACE frames=\(frames.count), sampled glyph extrema=\(frames.map{$0[1]}.min() ?? 0)...\(frames.map{$0[1]}.max() ?? 0), widths=\(Set(frames.map{$0[0]}).sorted())")
+ print("PROBE rapid-8 width-mode=\(comfortable) y: \(marker) -> \(observed)")
+ check(!frames.isEmpty && frames.allSatisfy{ abs($0[1]-marker)<3 } && abs(observed-marker)<3,
+       "Rapid library changes retain the same glyph on sampled frames, not just at the end")
+}
+window.setContentSize(NSSize(width:1300,height:750));spin()
+app.setNoteZoom(1);app.setReadableNoteWidth(true);spin(0.3)
+let styleY=pinReadingGlyph(), selection=eval("__probeSelection()") as? String
+check(!(selection ?? "").isEmpty,"Select real characters in a rendered list item")
+snapshotReading("before-width-command")
+app.setReadableNoteWidth(false);spin(0.35)
+snapshotReading("after-width-command")
+let styleAfter=eval("__glyphTop()") as! Double, same=eval("__beforeNode.isConnected") as! Bool,selected=eval("getSelection().toString()") as? String
+print("PROBE width command persisted character y: \(styleY) -> \(styleAfter); stable text node=\(same); selection=\(selected==selection)")
+check(abs(styleAfter-styleY)<3 && same && selection==selected,"Width command does not erase the DOM selection or move the reading glyph")
+
+// Compare screenshots with the same window and *same* closed find bar.
+app.setNoteFindExpanded(true,animated:false)
+app.noteFindField.stringValue="описание"
+app.updateNoteFind(reset:true,scroll:false);spin(0.1)
+app.setReadableNoteWidth(true);spin(0.15);app.setReadableNoteWidth(false);spin(0.25)
+check(eval("document.querySelector('[data-note-find=paint]')?.childElementCount > 0") as? Bool == true,
+      "Active find still paints visible matching text after a style change")
+check(eval("document.querySelector('#body h2')?.textContent === 'Этап 0' && getComputedStyle(document.getElementById('title')).display === 'none'") as? Bool == true,
+      "Native chrome hides only generated document name, never an authored heading")
+app.setNoteFindExpanded(false,animated:false)
+let generationBeforeEdit=app.previewRenderGeneration
+app.setNoteReading(false);spin(0.1)
+check(window.firstResponder === app.editor,"Returning to edit restores TextKit focus")
+let insertion=NSRange(location:(app.editor.string as NSString).length,length:0)
+app.editor.insertText("\n\nКонтроль сохранения",replacementRange:insertion)
+let revised=app.editor.string
+app.editor.undoManager?.undo()
+check(app.editor.string==content,"Editor undo restores source exactly after reader reflow")
+app.editor.undoManager?.redo()
+check(app.editor.string==revised && revised.hasSuffix("Контроль сохранения"),"Editor redo preserves user edits")
+app.saveNote();spin(0.15)
+app.setNoteReading(true);spin(0.35)
+check(app.preview===preview && app.previewRenderGeneration>generationBeforeEdit && eval("document.getElementById('body').textContent.trimEnd().endsWith('Контроль сохранения')") as? Bool == true,
+      "A changed source really rerenders; edit/read keeps the WKWebView")
+check(abs((eval("__glyphTop()") as! Double)-styleAfter)<3,"Edit below the reading line preserves the prior semantic position on return")
+check((try? String(contentsOf:note,encoding:.utf8))==revised,"Isolated Markdown save still round-trips exactly")
+
 window.orderOut(nil)
 print("PASS ReadingLibraryResize: \(checks) focused checks")

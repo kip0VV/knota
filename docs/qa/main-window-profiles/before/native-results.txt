@@ -1,0 +1,27 @@
+Source: cce36cb650b19edb8c46edbe486fc274c2c1543d (git archive)
+Compiler: native macOS swiftc, 2 threads; 6 synthetic Markdown documents.
+Frames are native NSWindow chrome/content and WKWebView snapshots. No external desktop recording.
+
+PASS 1: Isolated application index ready
+PASS 2: Map closed by default
+PASS 3: Actual WebKit road map content rendered
+QA real screen recording preflight: false
+CAPTURE 01-main-dark.png
+SCENE 01-main-dark content (1160.0, 760.0) frame (1160.0, 792.0) WebKit probe [812.0, 632.0, 760.0, 5035.0, -22.109375]
+CAPTURE 02-library-hidden.png
+SCENE 02-library-hidden content (1160.0, 760.0) frame (1160.0, 792.0) WebKit probe [1088.0, 632.0, 760.0, 5035.0, -22.109375]
+CAPTURE 03-document-menu.png
+POP 03-document-menu frame (182.0, 189.0)
+ACTION_ROWS Вид текста | Режим фокуса | Оглавление |  | На полотно дат… | История изменений… | Экспорт PDF…
+CAPTURE 04-bottom-map.png
+SCENE 04-bottom-map content (1160.0, 760.0) frame (1160.0, 792.0) WebKit probe [812.0, 385.0, 760.0, 5035.0, -22.109375]
+CAPTURE 05-map-picker.png
+POP 05-map-picker frame (326.0, 316.0)
+CAPTURE 06-main-light.png
+SCENE 06-main-light content (1160.0, 760.0) frame (1160.0, 792.0) WebKit probe [812.0, 632.0, 760.0, 5035.0, -22.109375]
+CAPTURE 07-compact-light.png
+SCENE 07-compact-light content (640.0, 430.0) frame (640.0, 462.0) WebKit probe [568.0, 302.0, 520.0, 6907.0, -22.109375]
+CAPTURE 09-appearance-settings.png
+POP 09-appearance-settings frame (900.0, 682.0)
+PASS 4: Every synthetic document unchanged
+RESULT: 4 passed, 0 failed, 8 native screenshots, 5 with real WebKit pixels

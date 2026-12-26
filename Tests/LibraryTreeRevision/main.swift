@@ -225,35 +225,56 @@ check(graphSubmenu(moved) == nil,"folder context omits graph document command")
 let newChoice=graphSubmenu(ordinary)!.items.first(where:{$0.title=="Новая карта…"})!
 check(newChoice.representedObject as? [String:String] == ["path":"General.md","library":app.root.path,"map":"new"],
   "contextual graph action targets clicked document, not open editor")
-// Hosted AppKit can starve DispatchQueue.main while NSAlert runs its modal
-// run loop. Drive real enabled dialog buttons in that mode, with a deadline.
+// Hosted AppKit can starve timer callbacks during modal construction or native
+// menu tracking. Give the real dialog its first response opportunity even if
+// preparing the menu/alert took longer than expected. Bound only time spent
+// observing an unresponsive modal; the outer process retains its watchdog.
 func answerLibraryDialogs(_ expected:[(title:String,text:String?)],while action:()->Void)->Int {
-  var answered=0
+  var answered=0, timedOut=false, polls=0
   weak var lastModal:NSWindow?
-  let deadline=ProcessInfo.processInfo.systemUptime+12
+  weak var observedModal:NSWindow?
+  let began=ProcessInfo.processInfo.systemUptime
+  var firstObservedAt:TimeInterval=0
   let timer=Timer(timeInterval:0.05,repeats:true){timer in
-    guard let modal=NSApp.modalWindow else{lastModal=nil;return}
-    if ProcessInfo.processInfo.systemUptime>=deadline {
-      print("MODAL TIMEOUT: " + expected.map(\.title).joined(separator:" → "))
-      timer.invalidate();NSApp.abortModal();return
+    guard let modal=NSApp.modalWindow else{lastModal=nil;observedModal=nil;return}
+    let now=ProcessInfo.processInfo.systemUptime
+    if observedModal !== modal {
+      observedModal=modal;firstObservedAt=now;polls=0
+      print("MODAL OBSERVED: window \(modal.windowNumber), visible=\(modal.isVisible), after \(now-began)s")
     }
-    guard answered<expected.count,modal !== lastModal,let content=modal.contentView else{return}
-    let wanted=expected[answered],list=descendants(content)
+    polls+=1
+    let list=modal.contentView.map(descendants) ?? []
     let buttons=list.compactMap{$0 as? NSButton}
-    let button=wanted.title=="<error>" ? buttons.first(where:{["OK","ОК","Хорошо"].contains($0.title) && $0.isEnabled}) : buttons.first(where:{$0.title==wanted.title && $0.isEnabled})
-    guard let button,let command=button.action else{return}
-    if let text=wanted.text {
-      guard let field=list.compactMap({$0 as? NSTextField}).first(where:{$0.isEditable}) else{return}
-      field.stringValue=text;field.currentEditor()?.string=text
+    let fields=list.compactMap{$0 as? NSTextField}.filter{$0.isEditable && !$0.isHiddenOrHasHiddenAncestor && $0.window === modal}
+    let wanted=answered<expected.count ? expected[answered] : nil
+    let available=buttons.filter{$0.isEnabled && !$0.isHiddenOrHasHiddenAncestor && $0.window === modal && $0.action != nil}
+    let describe={buttons.map{"\($0.title)[AX=\($0.accessibilityLabel() ?? "-"), enabled=\($0.isEnabled), visible=\(!$0.isHiddenOrHasHiddenAncestor), action=\($0.action.map{NSStringFromSelector($0)} ?? "-")]"
+      }.joined(separator:", ")}
+    if modal.isVisible,modal !== lastModal,let wanted,
+       let button=(wanted.title=="<error>" ? available.first(where:{["OK","ОК","Хорошо"].contains($0.title)}) : available.first(where:{$0.title==wanted.title})),
+       let command=button.action,(wanted.text == nil || !fields.isEmpty) {
+      if let value=wanted.text,let field=fields.first { field.stringValue=value;field.currentEditor()?.string=value }
+      lastModal=modal;answered+=1
+      print("MODAL ACTION: \(button.title), poll=\(polls), observed=\(now-firstObservedAt)s, elapsed=\(now-began)s")
+      if NSApp.sendAction(command,to:button.target,from:button) {
+        firstObservedAt=ProcessInfo.processInfo.systemUptime
+        return
+      }
+      answered-=1;lastModal=nil
     }
-    lastModal=modal;answered+=1
-    print("MODAL ACTION: "+button.title)
-    if !NSApp.sendAction(command,to:button.target,from:button){answered-=1;lastModal=nil}
+    if polls==1 {print("MODAL WAIT: expecting \(wanted?.title ?? "<close>"), fields=\(fields.count), buttons: \(describe())")}
+    if ProcessInfo.processInfo.systemUptime-firstObservedAt>=12 {
+      print("MODAL TIMEOUT: expected \(wanted?.title ?? "<close>"), polls=\(polls), fields=\(fields.count), buttons: \(describe())")
+      print(Thread.callStackSymbols.prefix(16).joined(separator:"\n"))
+      timedOut=true;timer.invalidate();NSApp.abortModal()
+    }
   }
   RunLoop.current.add(timer,forMode:.modalPanel)
   RunLoop.current.add(timer,forMode:.common)
   defer{timer.invalidate()}
-  action();return answered
+  action()
+  check(!timedOut,"Native dialog driver observed no unresponsive or unexpected modal")
+  return answered
 }
 let named=answerLibraryDialogs([(title:"Сохранить",text:"Материалы курса")]){invokeGraphChoice(newChoice)}==1
 let workspace=app.floatingWorkspace!

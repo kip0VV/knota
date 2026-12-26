@@ -121,9 +121,11 @@ for theme in ["dark","light"] {
   try checkScopeInput(scope,theme:theme)
   let actions=find("libraryListActions") as! NSButton
   try captureMenu(actions,"\(prefix)-\(theme)-library-actions")
-  let more=ws.main.controls.arrangedSubviews.compactMap{$0 as? NSButton}.first{$0.accessibilityLabel()=="Действия с заметкой"}!
+  let more=find("noteDocumentTitle") as! ModernButton
+  precondition(more.title==first.deletingPathExtension().lastPathComponent && more.accessibilityRole() == .popUpButton,
+    "The document filename is the actual action trigger")
   try captureMenu(more,"\(prefix)-\(theme)-note-actions")
-  // The actual note editor's ellipsis opens immediately and can close through
+  // The actual note editor's title opens immediately and can close through
   // the input monitor. Inject native events; never move the user's pointer.
   ModernDropdown.setAnimationAccessibilityOverride(reduceMotion:false,reduceTransparency:false)
   more.performClick(nil)
@@ -139,7 +141,7 @@ for theme in ["dark","light"] {
   let toggle=NSEvent.mouseEvent(with:.leftMouseDown,location:point,modifierFlags:[],timestamp:0,
     windowNumber:app.window.windowNumber,context:nil,eventNumber:1,clickCount:1,pressure:1)!
   NSApp.sendEvent(toggle);spin()
-  precondition(menuBody()==nil && !reducedWindow.isVisible,"Clicking the actual ellipsis again dismisses synchronously without reopening")
+  precondition(menuBody()==nil && !reducedWindow.isVisible,"Clicking the actual title again dismisses synchronously without reopening")
   ModernDropdown.setAnimationAccessibilityOverride(reduceMotion:false,reduceTransparency:true)
   more.performClick(nil)
   guard let lowTransparency=menuBody() else{fatalError("Reduce Transparency dropdown not immediately visible")}
@@ -170,24 +172,42 @@ func noteDocuments() -> Set<String> {
     options: [.skipsHiddenFiles])!
   return Set(iterator.compactMap { ($0 as? URL) }.filter { ["md", "markdown", "txt"].contains($0.pathExtension.lowercased()) }.map(\.path))
 }
+// Opening secondary actions must not reintroduce a hybrid mode or global board creation.
+func noBoardCommands(_ body:NSView) {
+  func validate(_ panel:NSView) {
+    precondition(!dropdownRows(panel).contains{ let title=$0.accessibilityLabel() ?? ""
+      return title.localizedCaseInsensitiveContains("доску") || title=="Открыть набросок"
+    },"Neither level exposes a text/sketch mode or creates a separate board")
+  }
+  validate(body)
+  guard let more=dropdownRows(body).first(where:{$0.accessibilityLabel()=="Другие действия"}) else { fatalError("Secondary note actions missing") }
+  more.performClick(nil);spin()
+  guard let secondary=menuBody() else { fatalError("Secondary menu failed to open") }
+  validate(secondary)
+  precondition(dropdownRows(secondary).contains{$0.accessibilityLabel()=="На полотно дат…"},"The previous date-board action remains reachable")
+  guard let back=dropdownRows(secondary).first(where:{$0.accessibilityLabel()=="Назад"}) else { fatalError("Cannot return to the title commands") }
+  back.performClick(nil);spin()
+}
 app.openNote(canvasNote);spin()
 let existing = noteDocuments()
-let hybridMore=ws.main.controls.arrangedSubviews.compactMap{$0 as? NSButton}.first{$0.accessibilityLabel()=="Действия с заметкой"}!
+let hybridMore=find("noteDocumentTitle") as! ModernButton
 hybridMore.performClick(nil);spin()
 guard let legacyMenu=menuBody() else{fatalError("Missing actual note menu")}
 precondition(dropdownRows(legacyMenu).contains(where:{$0.accessibilityLabel()=="Вид текста"}) &&
   !dropdownRows(legacyMenu).contains(where:{($0.accessibilityLabel() ?? "").localizedCaseInsensitiveContains("доску") || $0.accessibilityLabel()=="Открыть набросок"}) && ws.canvasBoard==nil,
   "Legacy source is text-only; no dual-mode or global creation action")
+noBoardCommands(legacyMenu)
 sendKey(53,body:legacyMenu)
 precondition(noteDocuments()==existing,"Opening and closing the context menu never creates a board")
 app.openNote(first);spin()
 let original=try String(contentsOf:first,encoding:.utf8)
 let beforeCreation = noteDocuments()
-let newMore=ws.main.controls.arrangedSubviews.compactMap{$0 as? NSButton}.first{$0.accessibilityLabel()=="Действия с заметкой"}!
+let newMore=find("noteDocumentTitle") as! ModernButton
 newMore.performClick(nil);spin()
 guard let newMenu=menuBody() else{fatalError("Missing actual note menu")}
 precondition(!dropdownRows(newMenu).contains(where:{($0.accessibilityLabel() ?? "").localizedCaseInsensitiveContains("доску")}),
   "New board creation does not belong to a note's context menu")
+noBoardCommands(newMenu)
 try capture(newMenu,"\(prefix)-note-actions-no-board-creation.png")
 sendKey(53,body:newMenu)
 precondition(noteDocuments()==beforeCreation,"Showing the note menu creates no documents")

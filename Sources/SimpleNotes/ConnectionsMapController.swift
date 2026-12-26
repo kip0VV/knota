@@ -183,14 +183,21 @@ struct ConnectionsChoice {
   var selected = false
 }
 
-final class ConnectionsChoicePopup: NSViewController, NSPopoverDelegate, NSSearchFieldDelegate,
+private func mapCardCount(_ count: Int) -> String {
+  let ending = (11...14).contains(count % 100) ? "карточек"
+    : count % 10 == 1 ? "карточка" : (2...4).contains(count % 10) ? "карточки" : "карточек"
+  return "\(count) \(ending)"
+}
+
+final class ConnectionsChoicePopup: NSViewController, NSSearchFieldDelegate,
   NSTableViewDataSource, NSTableViewDelegate {
-  private var popover: NSPopover?
+  private var popover: ModernContentPopup?
   private let choices: [ConnectionsChoice]
   private var matches: [ConnectionsChoice] = []
   private let search = NSSearchField()
   private let table = NSTableView()
   private let feedback = NSTextField(labelWithString: "")
+  private var feedbackHeight: NSLayoutConstraint?
   private let prompt: String
   private let empty: String
   private let newTitle: String?
@@ -211,6 +218,7 @@ final class ConnectionsChoicePopup: NSViewController, NSPopoverDelegate, NSSearc
     search.sendsSearchStringImmediately=true; search.sendsWholeSearchString=false
     search.identifier=NSUserInterfaceItemIdentifier("connectionsChoiceSearch"); search.setAccessibilityLabel(prompt)
     let column=NSTableColumn(identifier:NSUserInterfaceItemIdentifier("connectionsChoiceTitle")); column.resizingMask = .autoresizingMask
+    table.style = .plain; table.usesAutomaticRowHeights=false
     table.addTableColumn(column); table.headerView=nil; table.rowHeight=34; table.intercellSpacing=NSSize(width:0,height:1)
     table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle; table.dataSource=self; table.delegate=self
     table.target=self; table.action=#selector(clicked); table.backgroundColor=ModernPalette.surface
@@ -221,28 +229,42 @@ final class ConnectionsChoicePopup: NSViewController, NSPopoverDelegate, NSSearc
     add.identifier=NSUserInterfaceItemIdentifier("connectionsChoiceNew"); add.setAccessibilityLabel(newTitle ?? "Создать")
     add.isHidden = newTitle == nil
     for control in [search,scroll,feedback,add] as [NSView] { control.translatesAutoresizingMaskIntoConstraints=false; body.addSubview(control) }
-    NSLayoutConstraint.activate([
+    let statusHeight=feedback.heightAnchor.constraint(equalToConstant:0); feedbackHeight=statusHeight
+    NSLayoutConstraint.activate([statusHeight,
       search.topAnchor.constraint(equalTo:body.topAnchor,constant:ModernSpacing.md),search.leadingAnchor.constraint(equalTo:body.leadingAnchor,constant:ModernSpacing.md),search.trailingAnchor.constraint(equalTo:body.trailingAnchor,constant:-ModernSpacing.md),search.heightAnchor.constraint(equalToConstant:28),
       scroll.topAnchor.constraint(equalTo:search.bottomAnchor,constant:ModernSpacing.sm),scroll.leadingAnchor.constraint(equalTo:search.leadingAnchor),scroll.trailingAnchor.constraint(equalTo:search.trailingAnchor),
-      feedback.topAnchor.constraint(equalTo:scroll.bottomAnchor,constant:ModernSpacing.xs),feedback.leadingAnchor.constraint(equalTo:search.leadingAnchor),feedback.trailingAnchor.constraint(equalTo:search.trailingAnchor),feedback.heightAnchor.constraint(equalToConstant:16),
+      feedback.topAnchor.constraint(equalTo:scroll.bottomAnchor,constant:ModernSpacing.xs),feedback.leadingAnchor.constraint(equalTo:search.leadingAnchor),feedback.trailingAnchor.constraint(equalTo:search.trailingAnchor),
       add.topAnchor.constraint(equalTo:feedback.bottomAnchor,constant:ModernSpacing.xs),add.leadingAnchor.constraint(equalTo:search.leadingAnchor),add.trailingAnchor.constraint(lessThanOrEqualTo:search.trailingAnchor),add.heightAnchor.constraint(equalToConstant:newTitle == nil ? 0 : 28),add.bottomAnchor.constraint(equalTo:body.bottomAnchor,constant:-ModernSpacing.sm)
     ])
     filter()
   }
   func present(anchor: NSView) {
     guard anchor.window != nil else { return }
-    let popup=NSPopover(); popup.behavior = .transient; popup.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-    popup.contentViewController=self; popup.contentSize=NSSize(width:300,height:290); popup.delegate=self
-    popup.appearance=anchor.effectiveAppearance; popover=popup
+    let popup=ModernContentPopup()
+    popup.contentViewController=self; _ = view
+    popup.appearance=anchor.effectiveAppearance; popup.initialResponder=search
+    popup.contentSize=choicePanelSize
+    popup.onClose = { [weak self] in self?.popover=nil; self?.onClose?() }
+    popup.handleKey = { [weak self] event in
+      guard let self, (event.keyCode == 36 || event.keyCode == 76),
+        self.table.window?.firstResponder === self.table else { return false }
+      self.choose(self.table.selectedRow); return true
+    }
+    popover=popup
     popup.show(relativeTo:anchor.bounds,of:anchor,preferredEdge:anchor.isFlipped ? .maxY : .minY)
-    popup.contentViewController?.view.window?.makeFirstResponder(search)
   }
-  func close() { popover?.performClose(nil) }
-  func popoverDidClose(_ notification: Notification) { popover=nil; onClose?() }
+  private var choicePanelSize: NSSize {
+    // At most six rows; an empty search keeps the search and create action at
+    // hand rather than leaving behind a viewport sized for the complete library.
+    let rows=min(matches.count,6)
+    return NSSize(width:300,height:ModernSpacing.md + 28 + ModernSpacing.sm + CGFloat(rows)*35 + ModernSpacing.xs + (matches.isEmpty ? 16 : 0) + ModernSpacing.xs + (newTitle == nil ? 0 : 28) + ModernSpacing.sm + 2)
+  }
+  func close() { popover?.close() }
   @objc private func filter() {
     let query=search.stringValue.trimmingCharacters(in:.whitespacesAndNewlines).folding(options:[.caseInsensitive,.diacriticInsensitive],locale:.current)
     matches=choices.filter{query.isEmpty || ($0.title+" "+$0.detail).folding(options:[.caseInsensitive,.diacriticInsensitive],locale:.current).contains(query)}
-    table.reloadData(); feedback.stringValue=matches.isEmpty ? empty : "\(matches.count)"
+    table.reloadData(); feedback.stringValue=matches.isEmpty ? empty : ""; feedback.isHidden = !matches.isEmpty
+    feedbackHeight?.constant=matches.isEmpty ? 16 : 0; popover?.contentSize=choicePanelSize
     if !matches.isEmpty { table.selectRowIndexes(IndexSet(integer:matches.firstIndex(where:{$0.selected}) ?? 0),byExtendingSelection:false) }
   }
   func controlTextDidChange(_ notification: Notification) { filter() }
@@ -257,6 +279,7 @@ final class ConnectionsChoicePopup: NSViewController, NSPopoverDelegate, NSSearc
     return false
   }
   func numberOfRows(in tableView:NSTableView)->Int { matches.count }
+  func tableView(_ tableView:NSTableView,rowViewForRow row:Int)->NSTableRowView? { ModernRowView() }
   func tableView(_ tableView:NSTableView,viewFor tableColumn:NSTableColumn?,row:Int)->NSView? {
     guard matches.indices.contains(row) else {return nil}
     let choice=matches[row]; let host=NSTableCellView()
@@ -264,7 +287,7 @@ final class ConnectionsChoicePopup: NSViewController, NSPopoverDelegate, NSSearc
     let detail=NSTextField(labelWithString:choice.detail); detail.font = .systemFont(ofSize:10);detail.textColor=ModernPalette.muted;detail.lineBreakMode = .byTruncatingMiddle
     name.setContentCompressionResistancePriority(.defaultLow,for:.horizontal);detail.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
     let stack=NSStackView(views:[name,detail]); stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=0
-    stack.translatesAutoresizingMaskIntoConstraints=false;host.addSubview(stack);host.toolTip=choice.title+" · "+choice.detail
+    stack.translatesAutoresizingMaskIntoConstraints=false;host.addSubview(stack);host.toolTip=choice.title+" · "+choice.detail; host.setAccessibilityLabel(choice.title+", "+choice.detail+(choice.selected ? ", выбрано" : ""))
     NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo:host.leadingAnchor,constant:ModernSpacing.sm),stack.trailingAnchor.constraint(equalTo:host.trailingAnchor,constant:-ModernSpacing.sm),stack.centerYAnchor.constraint(equalTo:host.centerYAnchor),name.widthAnchor.constraint(lessThanOrEqualTo:stack.widthAnchor),detail.widthAnchor.constraint(lessThanOrEqualTo:stack.widthAnchor)])
     return host
   }
@@ -912,7 +935,7 @@ final class ConnectionsMapController: NSWindowController, NSWindowDelegate {
     picker=popup;popup.present(anchor:anchor)
   }
   @objc private func showMapPicker(_ sender:NSButton){refreshCatalog();showChoice(anchor:sender,
-    choices:maps.map{ConnectionsChoice(key:$0.id.uuidString,title:$0.name,detail:"\($0.document.cards.count) карточек",selected:$0.id==currentMapID)},prompt:"Поиск карты",empty:"Нет подходящих карт",newTitle:loadFailed ? nil : "Новая карта…",choose:{[weak self] option in if let id=UUID(uuidString:option.key){_=self?.chooseMap(id)}},create:{[weak self] in self?.promptNewMap()})}
+    choices:maps.map{ConnectionsChoice(key:$0.id.uuidString,title:$0.name,detail:mapCardCount($0.document.cards.count),selected:$0.id==currentMapID)},prompt:"Поиск карты",empty:"Нет подходящих карт",newTitle:loadFailed ? nil : "Новая карта…",choose:{[weak self] option in if let id=UUID(uuidString:option.key){_=self?.chooseMap(id)}},create:{[weak self] in self?.promptNewMap()})}
   @objc private func showCardSearch(_ sender:NSButton){showChoice(anchor:sender,choices:canvas.cardChoices(),prompt:"Поиск на карте",empty:"Нет подходящих карточек",choose:{[weak self] option in guard let self,let id=UUID(uuidString:option.key) else{return};self.canvas.selectCard(id);self.canvas.focusCard(id);self.content.window?.makeFirstResponder(self.canvas)})}
   private func refreshExternalMapIfVisible(){
     guard content.window?.isVisible==true,!content.isHiddenOrHasHiddenAncestor,!canvas.isInteracting,picker==nil else{return}
@@ -1351,7 +1374,7 @@ final class BottomConnectionsMapView: NSView {
   }
   private func present(_ popup:ConnectionsChoicePopup,anchor:NSView){picker?.close();picker=popup;popup.onClose={[weak self,weak popup] in if self?.picker===popup {self?.picker=nil}};popup.present(anchor:anchor)}
   @objc private func showMapPicker(_ sender:NSButton){
-    _=readMaps();present(ConnectionsChoicePopup(choices:maps.map{ConnectionsChoice(key:$0.id.uuidString,title:$0.name,detail:"\($0.document.cards.count) карточек",selected:$0.id==currentMapID)},prompt:"Поиск карты",empty:"Нет подходящих карт",newTitle:loadFailed ? nil : "Новая карта…",onChoose:{[weak self] option in self?.selectMap(UUID(uuidString:option.key),notify:true)},onNew:{[weak self] in self?.createMap()}),anchor:sender)
+    _=readMaps();present(ConnectionsChoicePopup(choices:maps.map{ConnectionsChoice(key:$0.id.uuidString,title:$0.name,detail:mapCardCount($0.document.cards.count),selected:$0.id==currentMapID)},prompt:"Поиск карты",empty:"Нет подходящих карт",newTitle:loadFailed ? nil : "Новая карта…",onChoose:{[weak self] option in self?.selectMap(UUID(uuidString:option.key),notify:true)},onNew:{[weak self] in self?.createMap()}),anchor:sender)
   }
   @objc private func showCardSearch(_ sender:NSButton){present(ConnectionsChoicePopup(choices:canvas.cardChoices(),prompt:"Поиск на карте",empty:"Нет подходящих карточек",onChoose:{[weak self] option in guard let self,let id=UUID(uuidString:option.key) else{return};self.canvas.selectCard(id);self.canvas.focusCard(id);self.window?.makeFirstResponder(self.canvas)}),anchor:sender)}
   private func createMap(){

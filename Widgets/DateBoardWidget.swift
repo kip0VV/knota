@@ -67,10 +67,20 @@ private func widgetContainer() -> URL? {
   return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: group)
 }
 
-private func widgetSnapshot<Value: Decodable>(_ name: String, as type: Value.Type) -> Value? {
-  guard let root = widgetContainer(),
-    let data = try? Data(contentsOf: root.appendingPathComponent(name)) else { return nil }
-  return try? JSONDecoder().decode(type, from: data)
+private func widgetSnapshot<Value: Decodable>(_ name: String, as type: Value.Type) -> (value: Value?, hidden: Bool) {
+  ProfileSecurityWidgetGate.snapshot(name, as: type, at: widgetContainer())
+}
+
+/// This state has no document title, row count, date, AppIntent, or link to a
+/// particular material. Gallery samples below are synthetic and never load files.
+private struct ProtectedWidgetView: View {
+  var body: some View {
+    Label("Содержимое скрыто", systemImage: "lock")
+      .font(.subheadline)
+      .foregroundStyle(.secondary)
+      .frame(maxWidth: .infinity, maxHeight: .infinity)
+      .simpleNotesWidgetBackground()
+  }
 }
 
 private struct SimpleNotesWidgetBackground: ViewModifier {
@@ -187,6 +197,7 @@ struct BoardEntry: TimelineEntry {
   fileprivate let cards: [WidgetCard]
   var isPlaceholder = false
   var isGallerySample = false
+  var isPrivate = false
 
   fileprivate var agendaCards: [WidgetCard] {
     cards.filter { !$0.completed }.sorted {
@@ -226,12 +237,12 @@ struct BoardProvider: TimelineProvider {
     let calendar = Calendar.current
     let nextDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now.addingTimeInterval(900)
     let today = load()
-    let tomorrow = BoardEntry(date: nextDay, cards: today.cards)
+    let tomorrow = BoardEntry(date: nextDay, cards: today.cards, isPrivate: today.isPrivate)
     completion(Timeline(entries: [today, tomorrow], policy: .after(min(nextDay, now.addingTimeInterval(900)))))
   }
   private func load() -> BoardEntry {
-    let cards = widgetSnapshot("date-board.json", as: [WidgetCard].self) ?? []
-    return BoardEntry(date: .now, cards: cards)
+    let snapshot = widgetSnapshot("date-board.json", as: [WidgetCard].self)
+    return BoardEntry(date: .now, cards: snapshot.value ?? [], isPrivate: snapshot.hidden)
   }
 }
 private struct CompactDateAgenda: View {
@@ -492,7 +503,7 @@ private struct BoardWidgetView: View {
 struct DateListWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "SimpleNotesDateBoard", provider: BoardProvider()) { entry in
-      BoardWidgetView(entry: entry, canvas: false)
+      if entry.isPrivate { ProtectedWidgetView() } else { BoardWidgetView(entry: entry, canvas: false).privacySensitive() }
     }
     .configurationDisplayName("Список по датам")
     .description("Активные дела по дате и приоритету.")
@@ -503,7 +514,7 @@ struct DateListWidget: Widget {
 struct DateCanvasWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "SimpleNotesCanvas", provider: BoardProvider()) { entry in
-      BoardWidgetView(entry: entry, canvas: true)
+      if entry.isPrivate { ProtectedWidgetView() } else { BoardWidgetView(entry: entry, canvas: true).privacySensitive() }
     }
     .configurationDisplayName("Полотно дат")
     .description("Карточки с их расположением на полотне.")
@@ -515,22 +526,25 @@ private struct FavoriteNote: Decodable, Identifiable {
   let id: String
   let title: String
   let libraryKey: String?
+  let profileID: UUID?
 
-  init(id: String, title: String, libraryKey: String? = nil) {
+  init(id: String, title: String, libraryKey: String? = nil, profileID: UUID? = nil) {
     self.id = id
     self.title = title
     self.libraryKey = libraryKey
+    self.profileID = profileID
   }
 
   var url: URL {
     let fallback = URL(string: "simplenotes://favorites")!
     // Legacy snapshots (without the library hash) still render. Their links
     // open the favorites view rather than a potentially unrelated file.
-    guard let libraryKey else { return fallback }
+    guard let libraryKey, let profileID else { return fallback }
     var parts = URLComponents()
     parts.scheme = "simplenotes"
     parts.host = "favorite"
-    parts.queryItems = [URLQueryItem(name: "id", value: id), URLQueryItem(name: "library", value: libraryKey)]
+    parts.queryItems = [URLQueryItem(name: "id", value: id), URLQueryItem(name: "library", value: libraryKey),
+      URLQueryItem(name: "owner", value: profileID.uuidString)]
     return parts.url ?? fallback
   }
 }
@@ -538,6 +552,7 @@ private struct FavoriteNote: Decodable, Identifiable {
 private struct FavoritesEntry: TimelineEntry {
   let date: Date
   let notes: [FavoriteNote]
+  var isPrivate = false
 
   static let sample = FavoritesEntry(date: .now, notes: [
     FavoriteNote(id: "Идеи.md", title: "Идеи"),
@@ -555,7 +570,8 @@ private struct FavoritesProvider: TimelineProvider {
     completion(Timeline(entries: [load()], policy: .after(.now.addingTimeInterval(900))))
   }
   private func load() -> FavoritesEntry {
-    FavoritesEntry(date: .now, notes: widgetSnapshot("favorites.json", as: [FavoriteNote].self) ?? [])
+    let snapshot = widgetSnapshot("favorites.json", as: [FavoriteNote].self)
+    return FavoritesEntry(date: .now, notes: snapshot.value ?? [], isPrivate: snapshot.hidden)
   }
 }
 
@@ -598,7 +614,7 @@ private struct FavoritesWidgetView: View {
 private struct FavoritesWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "SimpleNotesFavorites", provider: FavoritesProvider()) { entry in
-      FavoritesWidgetView(entry: entry)
+      if entry.isPrivate { ProtectedWidgetView() } else { FavoritesWidgetView(entry: entry).privacySensitive() }
     }
     .configurationDisplayName("Избранные заметки")
     .description("Заметки, которые ты отметил звёздочкой в библиотеке.")
@@ -628,6 +644,8 @@ private struct DayPlanEntry: TimelineEntry {
   var shownDate: Date? = nil
   var showsTomorrow = false
   var carryCount = 0
+  var profileID: UUID? = nil
+  var isPrivate = false
 
   var url: URL? {
     var components = URLComponents()
@@ -712,6 +730,16 @@ private struct DayPlanProvider: TimelineProvider {
   }
 
   private func entry(_ date: Date, snapshot: DayPlanSnapshot?) -> DayPlanEntry {
+    (try? ProfileSecurityWidgetGate.withVisible(at: widgetContainer()) { root, gate in
+      guard snapshot?.profileID == nil || snapshot?.profileID == gate.owner,
+            snapshot == nil || snapshot?.libraryKey == gate.libraryKey else {
+        return DayPlanEntry(date: date, tasks: [], isPrivate: true)
+      }
+      return visibleEntry(date, snapshot: snapshot, root: root)
+    }) ?? DayPlanEntry(date: date, tasks: [], isPrivate: true)
+  }
+
+  private func visibleEntry(_ date: Date, snapshot: DayPlanSnapshot?, root: URL) -> DayPlanEntry {
     let library = snapshot?.libraryKey
     let baseDay = DayPlanEntry.day(date)
     let navigation = library.flatMap { DayPlanWidgetFiles.read(DayPlanNavigation.self,
@@ -723,7 +751,7 @@ private struct DayPlanProvider: TimelineProvider {
     let journal = folder.map(DayPlanCarryFiles.decisions) ?? []
     let carry = snapshot.map { DayPlanWidgetFiles.mergedCarry($0, journal: journal) } ?? journal
     let all = snapshot.map { DayPlanWidgetFiles.effectiveTasks($0, carry: carry) }
-      ?? widgetSnapshot("day-plan.json", as: [WidgetDayTask].self) ?? []
+      ?? DayPlanWidgetFiles.read([WidgetDayTask].self, from: root.appendingPathComponent("day-plan.json")) ?? []
     // Keep the host's per-day slots, including manually placed untimed rows.
     // Any carried timed tasks join the chronological timed subsequence.
     let onDay = all.filter { $0.day == shownDay }
@@ -739,7 +767,7 @@ private struct DayPlanProvider: TimelineProvider {
       count = DayPlanCarry.pendingIDs(all, yesterday: days.yesterday).count
     } else { count = 0 }
     return DayPlanEntry(date: date, tasks: tasks, libraryKey: library, shownDate: requested, showsTomorrow: tomorrow,
-      carryCount: count)
+      carryCount: count, profileID: snapshot?.profileID)
   }
 }
 
@@ -765,7 +793,7 @@ private struct DayPlanWidgetView: View {
           .invalidatableContent()
         Spacer(minLength: 0)
         if let libraryKey = entry.libraryKey {
-          Button(intent: MoveDayPlanIntent(libraryKey: libraryKey, tomorrow: !entry.showsTomorrow)) {
+          Button(intent: MoveDayPlanIntent(libraryKey: libraryKey, tomorrow: !entry.showsTomorrow, profileID: entry.profileID)) {
             Image(systemName: entry.showsTomorrow ? "chevron.left" : "chevron.right")
               .font(.system(size: 10, weight: .semibold))
               .frame(width: 23, height: 22)
@@ -815,7 +843,7 @@ private struct DayPlanWidgetView: View {
         .foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
         .accessibilityLabel("Невыполненные дела со вчера: \(entry.carryCount)")
       Spacer(minLength: 0)
-      Button(intent: DecideDayPlanCarryIntent(libraryKey: library, day: day, accept: true)) {
+      Button(intent: DecideDayPlanCarryIntent(libraryKey: library, day: day, accept: true, profileID: entry.profileID)) {
         Group {
           if small { Image(systemName: "arrow.turn.down.right") }
           else { Text("Перенести") }
@@ -828,7 +856,7 @@ private struct DayPlanWidgetView: View {
         .contentShape(Rectangle())
       }
       .buttonStyle(.plain).accessibilityLabel("Перенести на сегодня")
-      Button(intent: DecideDayPlanCarryIntent(libraryKey: library, day: day, accept: false)) {
+      Button(intent: DecideDayPlanCarryIntent(libraryKey: library, day: day, accept: false, profileID: entry.profileID)) {
         Image(systemName: "xmark")
           .font(.system(size: 9, weight: .semibold))
           .frame(width: 21, height: 21)
@@ -885,7 +913,7 @@ private struct DayPlanWidgetView: View {
     if let libraryKey = entry.libraryKey {
       // The completed row remains a button too, so both the title and the
       // checkmark can return the task to the plan.
-      Button(intent: SetDayPlanCompletionIntent(libraryKey: libraryKey, taskID: task.id, completed: !task.completed)) {
+      Button(intent: SetDayPlanCompletionIntent(libraryKey: libraryKey, taskID: task.id, completed: !task.completed, profileID: entry.profileID)) {
         taskRowLabel(task, isNext: isNext, small: small)
       }
       .buttonStyle(.plain)
@@ -929,7 +957,7 @@ private struct DayPlanWidgetView: View {
 private struct DayPlanWidget: Widget {
   var body: some WidgetConfiguration {
     StaticConfiguration(kind: "SimpleNotesDayPlan", provider: DayPlanProvider()) { entry in
-      DayPlanWidgetView(entry: entry)
+      if entry.isPrivate { ProtectedWidgetView() } else { DayPlanWidgetView(entry: entry).privacySensitive() }
     }
     .configurationDisplayName("План на день")
     .description("Дела на сегодня и завтра, время и прогресс.")

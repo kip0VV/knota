@@ -7,6 +7,14 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B1A89E811F0D4E2BD63B13E3 /* Sources/SimpleNotes/ProfileSecurityWidgetGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69116C9D7E1A57280F0376B6 /* Sources/SimpleNotes/ProfileSecurityWidgetGate.swift */; };
+		F829336409E68CCC0E007484 /* Sources/SimpleNotes/ProfileSecurityWidgetGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69116C9D7E1A57280F0376B6 /* Sources/SimpleNotes/ProfileSecurityWidgetGate.swift */; };
+		240C530DBCFA97137B79138D /* Sources/SimpleNotes/LocalProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CEC1EB0AC2A69B8D25B4BB5 /* Sources/SimpleNotes/LocalProfile.swift */; };
+		5E6559E3530DAD386A07C884 /* Sources/SimpleNotes/LocalProfileLibrary.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4E48E6DA9FD5644CC666AE4 /* Sources/SimpleNotes/LocalProfileLibrary.swift */; };
+		1A2E0EACCFD3155C7331308C /* Sources/SimpleNotes/LocalProfileTrash.swift in Sources */ = {isa = PBXBuildFile; fileRef = 864A45109B64A89B9514E712 /* Sources/SimpleNotes/LocalProfileTrash.swift */; };
+		E2448848D4D808E77E6547C2 /* Sources/SimpleNotes/NotesAppProfileIntegration.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3CD939F58DD283912470B620 /* Sources/SimpleNotes/NotesAppProfileIntegration.swift */; };
+		4257F48F310AEA0EF670E95E /* Sources/SimpleNotes/ProfileSecurityController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E4E67C7542030280F3E68AA /* Sources/SimpleNotes/ProfileSecurityController.swift */; };
+		C5EA1535E687559E7E1ED611 /* Sources/SimpleNotes/ProfileSecurityWidgetGate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 69116C9D7E1A57280F0376B6 /* Sources/SimpleNotes/ProfileSecurityWidgetGate.swift */; };
 		A3F4545DF7587A2CA2E53294 /* Sources/SimpleNotes/ConnectionsMapController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 88B5E10C69635DC336E005F0 /* Sources/SimpleNotes/ConnectionsMapController.swift */; };
 		4E8F76AC8CA9573557BBDE8A /* Sources/SimpleNotes/ConnectionsMapModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 334C5853EE4953853A8E0069 /* Sources/SimpleNotes/ConnectionsMapModel.swift */; };
 		77B2D0E46BC2B42CBEC0FE1C /* Sources/SimpleNotes/NativeAttachmentsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 981BAA8E2ABFF805D644C68F /* Sources/SimpleNotes/NativeAttachmentsController.swift */; };
@@ -116,6 +124,12 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		9CEC1EB0AC2A69B8D25B4BB5 /* Sources/SimpleNotes/LocalProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/LocalProfile.swift; sourceTree = "<group>"; };
+		E4E48E6DA9FD5644CC666AE4 /* Sources/SimpleNotes/LocalProfileLibrary.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/LocalProfileLibrary.swift; sourceTree = "<group>"; };
+		864A45109B64A89B9514E712 /* Sources/SimpleNotes/LocalProfileTrash.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/LocalProfileTrash.swift; sourceTree = "<group>"; };
+		3CD939F58DD283912470B620 /* Sources/SimpleNotes/NotesAppProfileIntegration.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/NotesAppProfileIntegration.swift; sourceTree = "<group>"; };
+		9E4E67C7542030280F3E68AA /* Sources/SimpleNotes/ProfileSecurityController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/ProfileSecurityController.swift; sourceTree = "<group>"; };
+		69116C9D7E1A57280F0376B6 /* Sources/SimpleNotes/ProfileSecurityWidgetGate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/ProfileSecurityWidgetGate.swift; sourceTree = "<group>"; };
 		88B5E10C69635DC336E005F0 /* Sources/SimpleNotes/ConnectionsMapController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/ConnectionsMapController.swift; sourceTree = "<group>"; };
 		334C5853EE4953853A8E0069 /* Sources/SimpleNotes/ConnectionsMapModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/ConnectionsMapModel.swift; sourceTree = "<group>"; };
 		981BAA8E2ABFF805D644C68F /* Sources/SimpleNotes/NativeAttachmentsController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/NativeAttachmentsController.swift; sourceTree = "<group>"; };
@@ -218,6 +232,12 @@
 		E50290A24C49A459B43487C5 = {
 			isa = PBXGroup;
 			children = (
+				9CEC1EB0AC2A69B8D25B4BB5 /* Sources/SimpleNotes/LocalProfile.swift */,
+				E4E48E6DA9FD5644CC666AE4 /* Sources/SimpleNotes/LocalProfileLibrary.swift */,
+				864A45109B64A89B9514E712 /* Sources/SimpleNotes/LocalProfileTrash.swift */,
+				3CD939F58DD283912470B620 /* Sources/SimpleNotes/NotesAppProfileIntegration.swift */,
+				9E4E67C7542030280F3E68AA /* Sources/SimpleNotes/ProfileSecurityController.swift */,
+				69116C9D7E1A57280F0376B6 /* Sources/SimpleNotes/ProfileSecurityWidgetGate.swift */,
 				32C515660AC0E2FC1FC8350D /* Sources/SimpleNotes/ActionShortcuts.swift */,
 				1804A376CAF44B5A0CBDEF45 /* Sources/SimpleNotes/ColorFormatting.swift */,
 				96158505E9E07CF0242EBEF5 /* Sources/SimpleNotes/DateBoard.swift */,
@@ -409,6 +429,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E844A97FA473E96BB5E25F8A /* Widgets/DateBoardWidget.swift in Sources */,
+				F829336409E68CCC0E007484 /* Sources/SimpleNotes/ProfileSecurityWidgetGate.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -416,6 +437,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				240C530DBCFA97137B79138D /* Sources/SimpleNotes/LocalProfile.swift in Sources */,
+				5E6559E3530DAD386A07C884 /* Sources/SimpleNotes/LocalProfileLibrary.swift in Sources */,
+				1A2E0EACCFD3155C7331308C /* Sources/SimpleNotes/LocalProfileTrash.swift in Sources */,
+				E2448848D4D808E77E6547C2 /* Sources/SimpleNotes/NotesAppProfileIntegration.swift in Sources */,
+				4257F48F310AEA0EF670E95E /* Sources/SimpleNotes/ProfileSecurityController.swift in Sources */,
+				C5EA1535E687559E7E1ED611 /* Sources/SimpleNotes/ProfileSecurityWidgetGate.swift in Sources */,
 				2D8BBAF89622851581E246E1 /* Sources/SimpleNotes/ActionShortcuts.swift in Sources */,
 				93CDC98CAADAEDD741F6AD3A /* Sources/SimpleNotes/ColorFormatting.swift in Sources */,
 				1B9CA0B0B46446D5FEEE0CD3 /* Sources/SimpleNotes/DateBoard.swift in Sources */,
@@ -484,6 +511,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				4DE0318AFD44849BDBEC21A3 /* Widgets/DateBoardWidget.swift in Sources */,
+				B1A89E811F0D4E2BD63B13E3 /* Sources/SimpleNotes/ProfileSecurityWidgetGate.swift in Sources */,
 				19ADCA9ACC0342F641FA149C /* Sources/SimpleNotes/DayPlanCarry.swift in Sources */,
 				A5415D7376963CF5C4784BEB /* Sources/SimpleNotes/DayPlanWidgetIntents.swift in Sources */,
 			);

@@ -71,6 +71,56 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
   var calendarAccessError = ""
   var workspaceTabs: NSTabView?
   let theme = ModernPopUpButton(frame: .zero, pullsDown: false)
+  private let accentChoice = ModernPopUpButton(frame: .zero, pullsDown: false)
+  private let accentWell = NSColorWell()
+  private let accentError = NSTextField(wrappingLabelWithString: "")
+  private var observingColorPanel=false
+  @objc private func colorPanelClosed(_ notification: Notification) {
+    // NSColorPanel has no OK/Cancel. If no new color was sent, restore the actual stored choice.
+    refreshAccent()
+  }
+  func showAppearance() {
+    workspaceTabs?.selectTabViewItem(withIdentifier: "Общие")
+    window?.makeFirstResponder(accentChoice)
+  }
+  private func refreshAccent() {
+    let value = ModernPalette.profileAccentChoice
+    let option = value.hasPrefix("#") ? "custom" : value
+    accentChoice.selectItem(at: ModernPalette.accentOptions.firstIndex { $0.0 == option } ?? 0)
+    accentWell.isHidden = option != "custom"
+    if option == "custom", let c=EditorStyle.color(value) { accentWell.color=c }
+  }
+  @objc private func changeAccent(_ sender: NSControl) {
+    guard ModernPalette.accentOptions.indices.contains(accentChoice.indexOfSelectedItem) else { return }
+    var value = ModernPalette.accentOptions[accentChoice.indexOfSelectedItem].0
+    if value == "custom" {
+      if sender === accentChoice {
+        // Start from the current color; merely cancelling the native panel does
+        // not arbitrarily pick a new hue.
+        accentWell.color = ModernPalette.accent
+        accentWell.isHidden = false
+        if !observingColorPanel {
+          observingColorPanel=true
+          NotificationCenter.default.addObserver(self,selector:#selector(colorPanelClosed(_:)),name:NSWindow.willCloseNotification,object:NSColorPanel.shared)
+        }
+        accentWell.activate(true)
+        return
+      }
+      guard let hex=ModernPalette.rgbHex(accentWell.color) else {
+        accentError.stringValue="Для акцента нужен сплошной цвет."; accentError.isHidden=false
+        refreshAccent(); return
+      }
+      value=hex
+    } else { accentWell.deactivate() }
+    do {
+      try app.setProfileAccent(value)
+      accentError.stringValue=""; accentError.isHidden=true
+    } catch {
+      accentError.stringValue="Цвет не сохранён: " + error.localizedDescription
+      accentError.isHidden=false
+    }
+    refreshAccent()
+  }
   private var previews: [NSButton] = []
   @objc private func pickTheme(_ sender: NSButton) {
     theme.selectItem(at: sender.tag)
@@ -285,6 +335,13 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     let choices = NSStackView(views: previews)
     choices.spacing = ModernSpacing.iconGap
     stack.addArrangedSubview(choices)
+    accentChoice.addItems(withTitles: ModernPalette.accentOptions.map { $0.1 })
+    accentChoice.target=self; accentChoice.action = #selector(changeAccent(_:))
+    accentChoice.setAccessibilityLabel("Акцентный цвет"); accentChoice.identifier = .init("settings.profileAccent")
+    accentWell.target=self; accentWell.action = #selector(changeAccent(_:)); accentWell.isContinuous=false
+    accentWell.identifier = .init("settings.profileAccent.custom"); accentWell.setAccessibilityLabel("Свой акцентный цвет")
+    row(in: stack, NSTextField(labelWithString: "Акцентный цвет"), accentChoice, accentWell)
+    accentError.isHidden=true; accentError.textColor = .systemRed; stack.addArrangedSubview(accentError)
     section("Текст заметки", in: editorPage)
     row(in: editorPage, button("Шрифт…", #selector(chooseFont)), button("Импорт стиля…", #selector(importStyle)),
       button("Сбросить стиль", #selector(resetStyle)))
@@ -566,6 +623,7 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
   /// Theme changes must update the layer-backed surfaces as well as native
   /// text. A settings window can remain open while the main theme changes.
   func refreshStyle() {
+    refreshAccent()
     theme.selectItem(at: ["system", "light", "dark"].firstIndex(of: app.defaults.string(forKey: "appearance") ?? "system") ?? 0)
     for button in previews {
       let selected = button.tag == theme.indexOfSelectedItem

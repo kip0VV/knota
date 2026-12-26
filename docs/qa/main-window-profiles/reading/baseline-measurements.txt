@@ -1,0 +1,9 @@
+TRACE frames=32, sampled glyph extrema=9.96875...9.96875, widths=[952.0, 1228.0]
+PROBE rapid-8 width-mode=true y: 9.96875 -> 9.96875
+PASS: Eight rapid library changes retain same glyph in both width modes
+TRACE frames=31, sampled glyph extrema=9.96875...9.96875, widths=[952.0, 1228.0]
+PROBE rapid-8 width-mode=false y: 9.96875 -> 9.96875
+PASS: Eight rapid library changes retain same glyph in both width modes
+PASS: Select real characters in a rendered list item
+PROBE width command persisted character y: 9.96875 -> -1446.03125; stable text node=false; selection=false
+ReadingLibraryResizeTests/main.swift:35: Precondition failed: FAIL: Width command does not erase the DOM selection or move the reading glyph

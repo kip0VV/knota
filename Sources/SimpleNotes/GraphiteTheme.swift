@@ -8,8 +8,8 @@ enum GraphitePalette {
   static var line: NSColor { EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#514032" : "#35353A")! }
   static var text: NSColor { EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#EEE2D6" : "#EEEEF0")! }
   static var muted: NSColor { EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#B5A18E" : "#A0A0AA")! }
-  static var accent: NSColor { EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#DCA16C" : "#9A85E8")! }
-  static var selection: NSColor { EditorStyle.color(UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#62442D" : "#342D43")! }
+  static var accent: NSColor { ModernPalette.accent(inDark: true) }
+  static var selection: NSColor { ModernPalette.opaqueTint(accent.withAlphaComponent(0.19), over: surface) }
 }
 
 final class GraphiteRowView: NSTableRowView {

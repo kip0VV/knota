@@ -1,0 +1,140 @@
+Sources/SimpleNotes/ModernInterface.swift:684:10: warning: 'onChange(of:perform:)' was deprecated in macOS 14.0: Use `onChange` with a two or zero parameter action closure instead. [#DeprecatedDeclaration]
+682 |         .contentShape(Rectangle())
+683 |         .onHover { hovering = $0 }
+684 |         .onChange(of: windowState) { if $0 == .inactive { hovering=false } }
+    |          `- warning: 'onChange(of:perform:)' was deprecated in macOS 14.0: Use `onChange` with a two or zero parameter action closure instead. [#DeprecatedDeclaration]
+685 |     }
+686 |   }
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+PASS: Fixture is scrolled to the requested internal section
+CASE 1300.0 true 1.0 HIDE 1: [952.0, 760.0, 96.0, 9032.0, -23.1875] -> [1228.0, 760.0, 234.0, 9032.0, -23.1875]
+PASS: Hide expands only reading viewport
+PASS: Hide retains section in original scroll neighborhood
+PASS: Constant reading width keeps exact scroll offset
+CASE 1300.0 true 1.0 SHOW 1: [952.0, 760.0, 96.0, 9032.0, -23.1875]
+PASS: Show restores viewport geometry
+PASS: Repeated hide/show preserves section without cumulative drift
+PASS: Same live Markdown preview, no rerender or navigation
+CASE 1300.0 true 1.0 HIDE 2: [952.0, 760.0, 96.0, 9032.0, -23.1875] -> [1228.0, 760.0, 234.0, 9032.0, -23.1875]
+PASS: Hide expands only reading viewport
+PASS: Hide retains section in original scroll neighborhood
+PASS: Constant reading width keeps exact scroll offset
+CASE 1300.0 true 1.0 SHOW 2: [952.0, 760.0, 96.0, 9032.0, -23.1875]
+PASS: Show restores viewport geometry
+PASS: Repeated hide/show preserves section without cumulative drift
+PASS: Same live Markdown preview, no rerender or navigation
+CASE 1300.0 true 1.0 HIDE 3: [952.0, 760.0, 96.0, 9032.0, -23.1875] -> [1228.0, 760.0, 234.0, 9032.0, -23.1875]
+PASS: Hide expands only reading viewport
+PASS: Hide retains section in original scroll neighborhood
+PASS: Constant reading width keeps exact scroll offset
+CASE 1300.0 true 1.0 SHOW 3: [952.0, 760.0, 96.0, 9032.0, -23.1875]
+PASS: Show restores viewport geometry
+PASS: Repeated hide/show preserves section without cumulative drift
+PASS: Same live Markdown preview, no rerender or navigation
+PASS: Fixture is scrolled to the requested internal section
+CASE 960.0 true 1.0 HIDE 1: [612.0, 564.0, 24.0, 10436.0, -23.1875] -> [888.0, 760.0, 64.0, 9032.0, -23.1875]
+PASS: Hide expands only reading viewport
+PASS: Hide retains section in original scroll neighborhood
+CASE 960.0 true 1.0 SHOW 1: [612.0, 564.0, 24.0, 10436.0, -23.1875]
+PASS: Show restores viewport geometry
+PASS: Repeated hide/show preserves section without cumulative drift
+PASS: Same live Markdown preview, no rerender or navigation
+CASE 960.0 true 1.0 HIDE 2: [612.0, 564.0, 24.0, 10436.0, -23.1875] -> [888.0, 760.0, 64.0, 9032.0, -23.1875]
+PASS: Hide expands only reading viewport
+PASS: Hide retains section in original scroll neighborhood
+CASE 960.0 true 1.0 SHOW 2: [612.0, 564.0, 24.0, 10436.0, -23.1875]
+PASS: Show restores viewport geometry
+PASS: Repeated hide/show preserves section without cumulative drift
+PASS: Same live Markdown preview, no rerender or navigation
+CASE 960.0 true 1.0 HIDE 3: [612.0, 564.0, 24.0, 10436.0, -23.1875] -> [888.0, 760.0, 64.0, 9032.0, -23.1875]
+PASS: Hide expands only reading viewport
+PASS: Hide retains section in original scroll neighborhood
+CASE 960.0 true 1.0 SHOW 3: [612.0, 564.0, 24.0, 10436.0, -23.1875]
+PASS: Show restores viewport geometry
+PASS: Repeated hide/show preserves section without cumulative drift
+PASS: Same live Markdown preview, no rerender or navigation
+PASS: Fixture is scrolled to the requested internal section
+CASE 960.0 false 1.0 HIDE 1: [612.0, 564.0, 24.0, 10436.0, -23.1875] -> [888.0, 840.0, 24.0, 9032.0, -23.1875]
+PASS: Hide expands only reading viewport
+PASS: Hide retains section in original scroll neighborhood
+CASE 960.0 false 1.0 SHOW 1: [612.0, 564.0, 24.0, 10436.0, -23.1875]
+PASS: Show restores viewport geometry
+PASS: Repeated hide/show preserves section without cumulative drift
+PASS: Same live Markdown preview, no rerender or navigation
+CASE 960.0 false 1.0 HIDE 2: [612.0, 564.0, 24.0, 10436.0, -23.1875] -> [888.0, 840.0, 24.0, 9032.0, -23.1875]
+PASS: Hide expands only reading viewport
+PASS: Hide retains section in original scroll neighborhood
+CASE 960.0 false 1.0 SHOW 2: [612.0, 564.0, 24.0, 10436.0, -23.1875]
+PASS: Show restores viewport geometry
+PASS: Repeated hide/show preserves section without cumulative drift
+PASS: Same live Markdown preview, no rerender or navigation
+CASE 960.0 false 1.0 HIDE 3: [612.0, 564.0, 24.0, 10436.0, -23.1875] -> [888.0, 840.0, 24.0, 9032.0, -23.1875]
+PASS: Hide expands only reading viewport
+PASS: Hide retains section in original scroll neighborhood
+CASE 960.0 false 1.0 SHOW 3: [612.0, 564.0, 24.0, 10436.0, -23.1875]
+PASS: Show restores viewport geometry
+PASS: Repeated hide/show preserves section without cumulative drift
+PASS: Same live Markdown preview, no rerender or navigation
+PASS: Fixture is scrolled to the requested internal section
+CASE 1300.0 true 1.5 HIDE 1: [634.0, 586.6666870117188, 24.0, 10448.0, -23.0] -> [818.0, 760.0, 29.33333396911621, 9044.0, -23.0]
+PASS: Hide expands only reading viewport
+PASS: Hide retains section in original scroll neighborhood
+CASE 1300.0 true 1.5 SHOW 1: [634.0, 586.6666870117188, 24.0, 10448.0, -23.0]
+PASS: Show restores viewport geometry
+PASS: Repeated hide/show preserves section without cumulative drift
+PASS: Same live Markdown preview, no rerender or navigation
+CASE 1300.0 true 1.5 HIDE 2: [634.0, 586.6666870117188, 24.0, 10448.0, -23.0] -> [818.0, 760.0, 29.33333396911621, 9044.0, -23.0]
+PASS: Hide expands only reading viewport
+PASS: Hide retains section in original scroll neighborhood
+CASE 1300.0 true 1.5 SHOW 2: [634.0, 586.6666870117188, 24.0, 10448.0, -23.0]
+PASS: Show restores viewport geometry
+PASS: Repeated hide/show preserves section without cumulative drift
+PASS: Same live Markdown preview, no rerender or navigation
+CASE 1300.0 true 1.5 HIDE 3: [634.0, 586.6666870117188, 24.0, 10448.0, -23.0] -> [818.0, 760.0, 29.33333396911621, 9044.0, -23.0]
+PASS: Hide expands only reading viewport
+PASS: Hide retains section in original scroll neighborhood
+CASE 1300.0 true 1.5 SHOW 3: [634.0, 586.6666870117188, 24.0, 10448.0, -23.0]
+PASS: Show restores viewport geometry
+PASS: Repeated hide/show preserves section without cumulative drift
+PASS: Same live Markdown preview, no rerender or navigation
+PASS: Body reflow changes wrapping without changing native viewport
+PASS: Body ResizeObserver preserves section when window resize is absent
+PASS: Late body reflow restores the same section without cumulative drift
+PASS: Actual wrapped text range is available
+PASS: Same wrapped text character stays on the same screen line
+SCROLL ELSEWHERE before: section=-6.375, y=2027.0
+PASS: Scroll elsewhere reaches requested section before another resize
+SCROLL ELSEWHERE after: section=-6.375, y=2339
+PASS: Scrolling elsewhere establishes a new anchor; no snap to previous section
+PASS: Geometry change has a pending resize verification before next scroll
+SCROLL DURING VERIFY: initial=-5.75, settled=-5.75
+PASS: New programmatic scroll during pending verification retains its own section
+PASS: Subsequent reflow anchors the newly requested section
+PASS: At top, hiding library keeps reading at top
+PASS: Narrow library overlay does not resize or jump the preview
+PASS: Markdown source remains unchanged
+TRACE frames=32, sampled glyph extrema=9.890625...9.890625, widths=[952.0, 1228.0]
+PROBE rapid-8 width-mode=true y: 9.890625 -> 9.890625
+PASS: Rapid library changes retain the same glyph on sampled frames, not just at the end
+TRACE frames=33, sampled glyph extrema=9.890625...9.890625, widths=[952.0, 1228.0]
+PROBE rapid-8 width-mode=false y: 9.890625 -> 9.890625
+PASS: Rapid library changes retain the same glyph on sampled frames, not just at the end
+TRACE frames=32, sampled glyph extrema=-15.916015625...-15.916015625, widths=[408.0, 592.0]
+PROBE rapid-8 width-mode=true y: -15.916015625 -> -15.916015625
+PASS: Rapid library changes retain the same glyph on sampled frames, not just at the end
+TRACE frames=32, sampled glyph extrema=-15.916015625...-15.916015625, widths=[408.0, 592.0]
+PROBE rapid-8 width-mode=false y: -15.916015625 -> -15.916015625
+PASS: Rapid library changes retain the same glyph on sampled frames, not just at the end
+PASS: Select real characters in a rendered list item
+PROBE width command persisted character y: 9.890625 -> 9.890625; stable text node=true; selection=true
+PASS: Width command does not erase the DOM selection or move the reading glyph
+PASS: Active find still paints visible matching text after a style change
+PASS: Native chrome hides only generated document name, never an authored heading
+PASS: Returning to edit restores TextKit focus
+PASS: Editor undo restores source exactly after reader reflow
+PASS: Editor redo preserves user edits
+PASS: A changed source really rerenders; edit/read keeps the WKWebView
+PASS: Edit below the reading line preserves the prior semantic position on return
+PASS: Isolated Markdown save still round-trips exactly
+PASS ReadingLibraryResize: 94 focused checks

@@ -79,9 +79,81 @@ enum ModernPalette {
   static var line: NSColor { dark ? color("#35353A") : color("#E3E5EA") }
   static var text: NSColor { dark ? color("#EEEEF0") : color("#242630") }
   static var muted: NSColor { dark ? color("#A0A0AA") : color("#656973") }
-  static var accent: NSColor { UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? GraphitePalette.accent : color(dark ? "#9A85E8" : "#497FE0") }
-  // All supported accent fills are bright enough for a dark foreground in either theme.
-  static var accentForeground: NSColor { color("#141414") }
+  // One local profile is active. The persisted choice is applied by its owner
+  // only after a successful read/write; colors themselves are never persisted.
+  private final class AccentCache: @unchecked Sendable {
+    private let lock=NSLock()
+    private var choice="default"
+    func read()->String { lock.lock(); defer { lock.unlock() }; return choice }
+    func write(_ value:String) { lock.lock(); defer { lock.unlock() }; choice=value }
+  }
+  private static let profileAccentCache=AccentCache()
+  static var profileAccentChoice:String {
+    get { profileAccentCache.read() }
+    set { profileAccentCache.write(newValue) }
+  }
+  static let accentOptions = [("default", "По умолчанию"), ("system", "Системный"),
+    ("violet", "Фиолетовый"), ("blue", "Синий"), ("teal", "Бирюзовый"),
+    ("orange", "Оранжевый"), ("pink", "Розовый"), ("custom", "Свой цвет")]
+  static var accent: NSColor { accent(inDark: dark) }
+  static func accent(inDark dark: Bool) -> NSColor {
+    resolvedAccent(profileAccentChoice, dark: dark, contrastEnhanced: NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast)
+  }
+  static func resolvedAccent(_ choice: String, dark: Bool, contrastEnhanced: Bool) -> NSColor {
+    let fallback = dark ? (UserDefaults.standard.string(forKey: "appearance") == "matteOrange" ? "#DCA16C" : "#9A85E8") : "#497FE0"
+    let swatches = ["violet": "#9A85E8", "blue": "#497FE0", "teal": "#148C86", "orange": "#C97832", "pink": "#C26895"]
+    let raw: NSColor
+    if choice == "system" {
+      var resolved: NSColor?
+      NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance { resolved = NSColor.controlAccentColor.usingColorSpace(.sRGB) }
+      raw = resolved ?? color(fallback)
+    } else {
+      let hex = choice.count == 7 && choice.first == "#" && choice.dropFirst().allSatisfy(\.isHexDigit) ? choice : (swatches[choice] ?? fallback)
+      raw = EditorStyle.color(hex) ?? color(fallback)
+    }
+    let background = color(dark ? "#29292D" : "#F0F1F4")
+    let minimum: CGFloat = contrastEnhanced ? 4.5 : 3.0
+    guard contrast(raw, background) < minimum else { return raw }
+    return color(contrastingHex(raw, over:background, minimum:minimum))
+  }
+  /// Only generated UI in a reading surface should use this. Authored Markdown
+  /// color and the user's chosen reading background stay unchanged.
+  static func cssAccent(inDark dark:Bool, background:NSColor, text:Bool = true)->String {
+    contrastingHex(accent(inDark:dark), over:background, minimum:text ? 4.5 : 3.0)
+  }
+  static func rgbHex(_ color:NSColor)->String? {
+    guard let rgb=color.usingColorSpace(.sRGB) else { return nil }
+    func byte(_ value:CGFloat)->Int { Int((min(1,max(0,value))*255).rounded()) }
+    return String(format:"#%02X%02X%02X",byte(rgb.redComponent),byte(rgb.greenComponent),byte(rgb.blueComponent))
+  }
+  private static func contrastingHex(_ candidate:NSColor, over background:NSColor, minimum:CGFloat)->String {
+    let source=rgbHex(candidate) ?? "#497FE0"
+    if contrast(color(source),background) >= minimum { return source }
+    // CSS and persisted RGB use eight-bit channels; evaluate the quantized
+    // output during the search so rounding cannot undo the contrast guarantee.
+    let end:NSColor=contrast(.black,background) > contrast(.white,background) ? .black : .white
+    var best=rgbHex(end)!, lo:CGFloat=0, hi:CGFloat=1
+    for _ in 0..<10 {
+      let t=(lo+hi)/2
+      let hex=rgbHex(candidate.blended(withFraction:t,of:end) ?? end) ?? best
+      if contrast(color(hex),background) >= minimum { best=hex; hi=t } else { lo=t }
+    }
+    return best
+  }
+  static func contrast(_ a:NSColor,_ b:NSColor)->CGFloat {
+    func luminance(_ c:NSColor)->CGFloat {
+      let rgb=c.usingColorSpace(.sRGB) ?? c
+      func linear(_ v:CGFloat)->CGFloat { v <= 0.04045 ? v/12.92 : pow((v+0.055)/1.055,2.4) }
+      return 0.2126*linear(rgb.redComponent)+0.7152*linear(rgb.greenComponent)+0.0722*linear(rgb.blueComponent)
+    }
+    let x=luminance(a), y=luminance(b); return (max(x,y)+0.05)/(min(x,y)+0.05)
+  }
+  static func foreground(on fill:NSColor)->NSColor {
+    let darkInk=color("#141414")
+    if contrast(darkInk,fill) >= 4.5 { return darkInk }
+    return contrast(.black,fill) > contrast(.white,fill) ? .black : .white
+  }
+  static var accentForeground: NSColor { foreground(on: accent) }
   static var selection: NSColor { accent.withAlphaComponent(dark ? 0.19 : 0.12) }
   static var hover: NSColor { dark ? NSColor.white.withAlphaComponent(0.07) : NSColor.black.withAlphaComponent(0.06) }
   static var pressed: NSColor { dark ? NSColor.white.withAlphaComponent(0.13) : NSColor.black.withAlphaComponent(0.11) }
@@ -135,8 +207,7 @@ final class ModernButton: NSButton {
   func compactCommandWidth(for title: String, iconOnly: Bool = false) -> CGFloat {
     let height = max(ModernSpacing.compactControl, (font?.pointSize ?? 12) + ModernSpacing.lg)
     if iconOnly || title.isEmpty { return height }
-    let text = ceil((title as NSString).size(withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 12, weight: .medium)]).width)
-    return text + 2 * ModernSpacing.dense + ModernSpacing.icon + ModernSpacing.xs
+    return measureLabel(title) + 2 * horizontalContentPadding + ModernSpacing.icon + ModernSpacing.xs
   }
 
   static func menuTrigger(_ label: String, target: AnyObject?, action: Selector?) -> ModernButton {
@@ -165,6 +236,7 @@ final class ModernButton: NSButton {
     return isHighlighted // AppKit can highlight keyboard/key-equivalent activation too.
   }
   var hasTransientHighlight: Bool { isHovering || isPressing }
+  var hasPersistentSelection: Bool { role != .menu && showsSelection && state == .on }
   func resetTransientHighlight() {
     hovering = false
     pointerPressing = false
@@ -202,10 +274,25 @@ final class ModernButton: NSButton {
   private var hasTrailingImage: Bool { image != nil && !displayTitle.isEmpty && imagePosition == .imageTrailing }
   private var iconWidth: CGFloat { image == nil ? 0 : hasTrailingImage ? 11 : 16 }
   private var iconGap: CGFloat { iconWidth == 0 || displayTitle.isEmpty ? 0 : hasTrailingImage ? ModernSpacing.dense : compactTitlebar ? ModernSpacing.xs : ModernSpacing.iconGap }
+  private var horizontalContentPadding: CGFloat { compactTitlebar ? ModernSpacing.dense : ModernSpacing.md }
+  private func measureLabel(_ value: String) -> CGFloat {
+    ceil((value as NSString).size(withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 12, weight: .medium)]).width)
+  }
+  var measuredLabelWidth: CGFloat { measureLabel(displayTitle) }
+  private var drawingContentPadding: CGFloat {
+    if alignment == .left || compactTitlebar { return horizontalContentPadding }
+    // Preserve the existing compact fallback in regular centred buttons
+    // whose parent supplies less than their preferred content width.
+    if displayTitle.isEmpty { return ModernSpacing.dense }
+    let remainingPerSide = (bounds.width - measuredLabelWidth - iconWidth - iconGap) / 2
+    return max(ModernSpacing.dense, min(horizontalContentPadding, remainingPerSide))
+  }
+  var availableTitleWidth: CGFloat {
+    max(0, bounds.width - 2 * drawingContentPadding - iconWidth - iconGap)
+  }
   override var intrinsicContentSize: NSSize {
     let height: CGFloat = max(controlSize == .small ? ModernSpacing.compactControl : ModernSpacing.control, (font?.pointSize ?? 12) + ModernSpacing.lg)
-    let textWidth = (displayTitle as NSString).size(withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 12, weight: .medium)]).width
-    return NSSize(width: displayTitle.isEmpty ? height : ceil(textWidth) + (compactTitlebar ? ModernSpacing.md : ModernSpacing.xxl) + iconWidth + iconGap, height: height)
+    return NSSize(width: displayTitle.isEmpty ? height : measuredLabelWidth + 2 * horizontalContentPadding + iconWidth + iconGap, height: height)
   }
   override func updateTrackingAreas() {
     super.updateTrackingAreas()
@@ -215,11 +302,13 @@ final class ModernButton: NSButton {
   override func mouseEntered(with event: NSEvent) { hovering = true; needsDisplay = true }
   override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true }
   override func draw(_ dirtyRect: NSRect) {
-    let selected = role != .menu && showsSelection && state == .on
+    let selected = hasPersistentSelection
     let look = ModernControlColors(self)
     let hover = isHovering, pressed = isPressing
     var background: NSColor = .clear
-    if role == .primary && isEnabled && isActiveWindow {
+    if ModernDropdown.isPresenting(anchoredAt: self) && isEnabled {
+      background = look.accent.withAlphaComponent(0.14)
+    } else if role == .primary && isEnabled && isActiveWindow {
       // Brighten rather than darken the fill: the dark label keeps its AA contrast.
       background = look.accent.blended(withFraction: pressed ? 0.18 : hover ? 0.09 : 0,
         of: .white) ?? look.accent
@@ -243,7 +332,7 @@ final class ModernButton: NSButton {
       NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7).fill()
     }
     let color: NSColor = !isEnabled ? look.disabled
-      : role == .primary && isActiveWindow ? ModernPalette.accentForeground : role == .danger ? .systemRed
+      : role == .primary && isActiveWindow ? ModernPalette.foreground(on: background) : role == .danger ? .systemRed
       : role == .muted && !hasTransientHighlight && !selected ? look.muted : look.text
     if role == .menu {
       // Draw the dots at natural size. Only a genuine hover/down can tint the
@@ -262,9 +351,8 @@ final class ModernButton: NSButton {
     let attributes: [NSAttributedString.Key: Any] = [.font: font ?? NSFont.systemFont(ofSize: 12, weight: .medium),
       .foregroundColor: color, .paragraphStyle: paragraph]
     let textSize = (displayTitle as NSString).size(withAttributes: attributes)
-    let horizontalPadding: CGFloat = alignment == .left ? ModernSpacing.md : ModernSpacing.dense
-    let contentWidth = max(0, bounds.width - horizontalPadding * 2)
-    let displayedTextWidth = min(ceil(textSize.width), max(0, contentWidth - iconWidth - iconGap))
+    let horizontalPadding = drawingContentPadding
+    let displayedTextWidth = min(measuredLabelWidth, availableTitleWidth)
     let total = displayedTextWidth + iconWidth + iconGap
     var x = alignment == .left ? horizontalPadding : max(horizontalPadding, (bounds.width - total) / 2)
     func drawIcon(at startX: CGFloat) {
@@ -538,7 +626,7 @@ struct ModernControlColors {
     text = match ? ModernPalette.text : ModernPalette.color(dark ? "#EEEEF0" : "#242630")
     muted = match ? ModernPalette.muted : ModernPalette.color(dark ? "#A0A0AA" : "#656973")
     line = match ? ModernPalette.line : ModernPalette.color(dark ? "#38383D" : "#E3E5EA")
-    accent = match ? ModernPalette.accent : ModernPalette.color(dark ? "#9A85E8" : "#497FE0")
+    accent = ModernPalette.accent(inDark: dark)
     hover = dark ? .white.withAlphaComponent(0.07) : .black.withAlphaComponent(0.05)
     pressed = dark ? .white.withAlphaComponent(0.13) : .black.withAlphaComponent(0.11)
     modeSelected = dark ? .white.withAlphaComponent(0.14) : .black.withAlphaComponent(0.10)
@@ -569,6 +657,7 @@ struct ModernSwiftButtonStyle: ButtonStyle {
     let accent: Color
     @Environment(\.isEnabled) private var enabled
     @Environment(\.isFocused) private var focused
+    @Environment(\.controlActiveState) private var windowState
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var hovering = false
@@ -577,8 +666,8 @@ struct ModernSwiftButtonStyle: ButtonStyle {
       let neutral = dark ? Color.white : Color.black
       let fill: Color = !enabled ? (role == .primary ? neutral.opacity(0.07) : .clear)
         : role == .primary ? accent : configuration.isPressed ? neutral.opacity(0.13)
-        : hovering ? neutral.opacity(0.07) : role == .secondary ? neutral.opacity(0.045) : .clear
-      let foreground: Color = !enabled ? .secondary : role == .primary ? Color(nsColor: ModernPalette.accentForeground) : .primary
+        : (hovering && windowState != .inactive) ? neutral.opacity(0.07) : role == .secondary ? neutral.opacity(0.045) : .clear
+      let foreground: Color = !enabled ? .secondary : role == .primary ? Color(nsColor: ModernPalette.foreground(on: NSColor(accent))) : .primary
       let background = reduceTransparency && fill != .clear
         ? Color(nsColor: ModernPalette.opaqueTint(NSColor(fill), over: ModernPalette.surface)) : fill
       configuration.label
@@ -592,7 +681,38 @@ struct ModernSwiftButtonStyle: ButtonStyle {
         }
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .onChange(of: windowState) { if $0 == .inactive { hovering=false } }
     }
+  }
+}
+
+/// Position a SwiftUI form using the same native transient panel as AppKit.
+struct ModernSwiftPopupAnchor<Content: View>: NSViewRepresentable {
+  @Binding var presented: Bool
+  let content: Content
+  final class Coordinator {
+    let popup=ModernContentPopup()
+    var host: NSHostingController<Content>?
+  }
+  func makeCoordinator() -> Coordinator { Coordinator() }
+  func makeNSView(context:Context)->NSView {
+    let anchor=NSView(); anchor.setAccessibilityElement(false); return anchor
+  }
+  func updateNSView(_ anchor:NSView,context:Context) {
+    let c=context.coordinator
+    guard presented else { c.popup.onClose=nil; c.popup.close(); c.host=nil; return }
+    if let host=c.host { host.rootView=content; return }
+    guard anchor.window != nil else { return }
+    let host=NSHostingController(rootView:content); c.host=host
+    c.popup.contentViewController=host; c.popup.contentSize=host.view.fittingSize
+    c.popup.onClose={ [weak c] in
+      c?.host=nil
+      if self.presented { self.presented=false }
+    }
+    c.popup.show(relativeTo:anchor.bounds,of:anchor,preferredEdge:anchor.isFlipped ? .maxY : .minY)
+  }
+  static func dismantleNSView(_ view:NSView,coordinator:Coordinator) {
+    coordinator.popup.onClose=nil; coordinator.popup.close()
   }
 }
 

@@ -581,20 +581,34 @@ func chooseDropdown(_ title:String)->Bool {
   guard matches.count==1,matches[0].isEnabled else{return false}
   matches[0].performClick(nil);spin();return true
 }
-// A native modal panel runs a separate run-loop mode. DispatchQueue.main
-// callbacks can starve there on a hosted macOS runner. Poll in the actual
-// modal mode and send the real enabled button's target/action (no synthetic
-// response code, no mouse-tracking animation). Bound a missing modal/button.
+// Native modal mode can delay a timer while constructing an alert/tracking
+// a menu. Respond to the actual enabled control first; time only the observed
+// unresponsive dialog. The outer process watchdog still bounds a missing modal.
 func driveModal(_ label:String,_ operation:()->Void,respond:@escaping (NSWindow)->Bool)->Bool {
-  var answered=false
-  let deadline=ProcessInfo.processInfo.systemUptime+8
+  var answered=false,polls=0
+  weak var observedModal:NSWindow?
+  let began=ProcessInfo.processInfo.systemUptime
+  var firstObservedAt:TimeInterval=0
   let timer=Timer(timeInterval:0.05,repeats:true){ timer in
-    guard let modal=NSApp.modalWindow else{return}
-    if ProcessInfo.processInfo.systemUptime>=deadline {
-      print("MODAL TIMEOUT: " + label)
-      timer.invalidate();NSApp.abortModal();return
+    guard let modal=NSApp.modalWindow else{observedModal=nil;return}
+    let now=ProcessInfo.processInfo.systemUptime
+    if observedModal !== modal {
+      observedModal=modal;firstObservedAt=now;polls=0
+      print("MODAL OBSERVED [\(label)]: window \(modal.windowNumber), visible=\(modal.isVisible), after \(now-began)s")
     }
-    if respond(modal){answered=true;timer.invalidate()}
+    polls+=1
+    if modal.isVisible,respond(modal){
+      print("MODAL RESPONSE [\(label)]: poll=\(polls), observed=\(now-firstObservedAt)s, elapsed=\(now-began)s")
+      answered=true;timer.invalidate();return
+    }
+    let describe={surfaces(modal).compactMap{$0 as? NSButton}.map{"\($0.title)[AX=\($0.accessibilityLabel() ?? "-"), enabled=\($0.isEnabled), visible=\(!$0.isHiddenOrHasHiddenAncestor), action=\($0.action.map{NSStringFromSelector($0)} ?? "-")]"
+      }.joined(separator:", ")}
+    if polls==1 {print("MODAL WAIT [\(label)]: buttons: \(describe())")}
+    if ProcessInfo.processInfo.systemUptime-firstObservedAt>=8 {
+      print("MODAL TIMEOUT [\(label)]: polls=\(polls), buttons: \(describe())")
+      print(Thread.callStackSymbols.prefix(16).joined(separator:"\n"))
+      timer.invalidate();NSApp.abortModal()
+    }
   }
   RunLoop.current.add(timer,forMode:.modalPanel)
   RunLoop.current.add(timer,forMode:.common)
@@ -602,7 +616,7 @@ func driveModal(_ label:String,_ operation:()->Void,respond:@escaping (NSWindow)
   operation();spin();return answered
 }
 func activateModalButton(_ button:NSButton)->Bool {
-  guard button.isEnabled,let action=button.action else{return false}
+  guard button.isEnabled,!button.isHiddenOrHasHiddenAncestor,button.window?.isVisible==true,let action=button.action else{return false}
   print("MODAL ACTION: " + button.title)
   return NSApp.sendAction(action,to:button.target,from:button)
 }

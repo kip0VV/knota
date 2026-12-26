@@ -1,0 +1,37 @@
+PASS lookup on first use performs no writes
+PASS offline persistent UUID/name/avatar/version
+PASS first profile idempotent
+PASS invalid accent rejects write
+PASS invalid name rejects write
+PASS two processes preserve disjoint fields
+PASS stale revision from open sheet rejected
+PASS binding lookup read-only
+PASS decline does not create backup/owner
+PASS still unmodified
+PASS only current legacy state captured
+PASS legacy migration failure leaves no owner
+PASS complete backup exists before mutation
+PASS all source UUIDs and bytes preserved
+PASS retry reuses verified original backup
+PASS reopen idempotent
+PASS fresh Mac sees existing owner before creating any profile
+PASS foreign ownership visible explicitly
+PASS foreign claim denied even with confirmation
+PASS copy retains portable IDs
+PASS copy write not routed to original
+PASS trash receipt truthful, scoped and idempotent
+PASS copy has independent trash
+PASS move maintains owner and same-volume trash
+PASS trash path reuse never opens wrong file
+PASS empty system trash is not recreated
+PASS corrupt owner never overwritten
+PASS malformed original preserved
+PASS symlink hidden folder rejected
+PASS backup write error prevents claim
+PASS write failure leaves source untouched
+PASS two concurrent migrators single owner
+PASS rollback into fresh folder restores pre-migration snapshot
+PASS restore does not overwrite changed copy
+PASS corrupt profile does not silently reset
+PASS corrupt profile bytes unchanged
+LOCAL PROFILE PASS 36

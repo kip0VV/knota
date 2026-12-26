@@ -89,6 +89,60 @@ final class NativeLibraryNavigation: NSView, NSOutlineViewDataSource, NSOutlineV
   // alone (the worker can finish before its result reaches the main thread).
   private var indexLoading = false
   private var indexFailure: String?
+  private let profileButton = ModernButton()
+  private let profileContent = LibraryProfileContent()
+  private var libraryDragActive = false
+  /// The existing safe drop target is reachable while dragging, but it does
+  /// not compete with the profile or duplicate the normal Trash command.
+  func setLibraryDragActive(_ active: Bool) {
+    libraryDragActive = active
+    libraryTrash.isHidden = !active
+    profileButton.isHidden = active || (app.localProfileFooter == nil && !app.canCreateLocalProfile)
+  }
+  func refreshProfileFooter() {
+    guard unifiedLibrary != nil else { return }
+    guard let profile = app.localProfileFooter else {
+      profileContent.update(name: "", avatar: nil)
+      profileContent.isHidden = true
+      profileButton.title = "Создать локальный профиль"
+      profileButton.imagePosition = .noImage; profileButton.alignment = .left
+      profileButton.toolTip = profileButton.title; profileButton.setAccessibilityLabel(profileButton.title)
+      profileButton.setAccessibilityRole(.button)
+      profileButton.isHidden = libraryDragActive || !app.canCreateLocalProfile
+      return
+    }
+    profileButton.title = ""; profileButton.imagePosition = .imageOnly
+    profileButton.setAccessibilityRole(.popUpButton)
+    profileContent.isHidden = false
+    profileContent.update(name: profile.name, avatar: profile.avatar)
+    profileButton.toolTip = profile.name
+    profileButton.setAccessibilityLabel("Профиль: " + profile.name)
+    profileButton.isHidden = libraryDragActive
+  }
+  @objc private func profileSettings() { app.openLocalProfileEditor() }
+  @objc private func profileAppearance() { app.openPersonalizationSettings() }
+  @objc private func profileHelp() { app.openAppHelp() }
+  @objc private func profileTrash() { app.showProfileTrash() }
+  @objc private func showProfileMenu(_ sender: NSButton) {
+    guard app.localProfileFooter != nil else {
+      if app.canCreateLocalProfile { app.openLocalProfileEditor() }
+      return
+    }
+    let menu = NSMenu(title: "Профиль")
+    for item in [
+      command("Профиль…", action: #selector(profileSettings), target: self, image: "person.crop.circle"),
+      command("Персонализация…", action: #selector(profileAppearance), target: self, image: "paintpalette"),
+      command("Настройки…", action: #selector(NotesApp.showSettings), target: app, image: "gearshape"),
+      .separator(),
+      command("Корзина", action: #selector(profileTrash), target: self, image: "trash"),
+      command("Справка", action: #selector(profileHelp), target: self, image: "questionmark.circle")
+    ] { menu.addItem(item) }
+    if app.localProfileLockEnabled {
+      menu.addItem(.separator())
+      menu.addItem(command("Заблокировать профиль", action: #selector(NotesApp.lockLocalProfile), target: app, image: "lock"))
+    }
+    ModernDropdown.present(menu: menu, anchor: sender, preferredEdge: sender.isFlipped ? .minY : .maxY)
+  }
   private lazy var libraryTrash = WorkspaceLibraryTrash(app: app)
   var scopeTitle: String { scope.title }
   var creationFolder: String? {
@@ -154,6 +208,7 @@ final class NativeLibraryNavigation: NSView, NSOutlineViewDataSource, NSOutlineV
     layer?.backgroundColor = ModernPalette.sidebar.cgColor
     navigationOutline.backgroundColor = ModernPalette.sidebar
     libraryTrash.contentTintColor = ModernPalette.text
+    refreshProfileFooter()
     // Rebuild visible cells to refresh semantic colors without changing selection.
     if navigationOutline.numberOfRows > 0 {
       navigationOutline.reloadData(forRowIndexes: IndexSet(integersIn: 0..<navigationOutline.numberOfRows),
@@ -196,7 +251,7 @@ final class NativeLibraryNavigation: NSView, NSOutlineViewDataSource, NSOutlineV
       let listScroll = app.outline.enclosingScrollView,
       listScroll.superview === body else { return }
     unifiedLibrary = body
-    let retained: [NSView] = [app.searchField, listScroll, app.settingsButton]
+    let retained: [NSView] = [app.searchField, listScroll]
     let oldChildren = body.subviews
     NSLayoutConstraint.deactivate(body.constraints.filter { constraint in
       oldChildren.contains { $0 === (constraint.firstItem as? NSView) || $0 === (constraint.secondItem as? NSView) }
@@ -241,14 +296,19 @@ final class NativeLibraryNavigation: NSView, NSOutlineViewDataSource, NSOutlineV
     scopePicker.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     app.searchField.identifier = NSUserInterfaceItemIdentifier("librarySearchField")
     app.searchField.setAccessibilityIdentifier("librarySearchField")
-    app.settingsButton.identifier = NSUserInterfaceItemIdentifier("librarySettings")
-    app.settingsButton.setAccessibilityIdentifier("librarySettings")
-    app.settingsButton.role = .plain
-    libraryTrash.identifier = NSUserInterfaceItemIdentifier("libraryTrash")
-    libraryTrash.setAccessibilityIdentifier("libraryTrash")
-    // Footer has no surrounding card/border; the two actions are secondary.
-    libraryTrash.font = .systemFont(ofSize: 12)
-    libraryTrash.setAccessibilityLabel("Корзина")
+    profileButton.title = ""; profileButton.role = .plain; profileButton.imagePosition = .imageOnly
+    profileButton.target = self; profileButton.action = #selector(showProfileMenu(_:))
+    profileButton.identifier = .init("libraryProfile"); profileButton.setAccessibilityIdentifier("libraryProfile")
+    profileButton.setAccessibilityRole(.popUpButton)
+    profileButton.addSubview(profileContent)
+    profileContent.translatesAutoresizingMaskIntoConstraints = false
+    NSLayoutConstraint.activate([
+      profileContent.leadingAnchor.constraint(equalTo: profileButton.leadingAnchor, constant: ModernSpacing.xs),
+      profileContent.trailingAnchor.constraint(equalTo: profileButton.trailingAnchor, constant: -ModernSpacing.xs),
+      profileContent.centerYAnchor.constraint(equalTo: profileButton.centerYAnchor)
+    ])
+    libraryTrash.identifier = .init("libraryTrash"); libraryTrash.setAccessibilityIdentifier("libraryTrash")
+    libraryTrash.isHidden = true
     feedback.identifier = NSUserInterfaceItemIdentifier("libraryFeedback")
     feedback.font = .systemFont(ofSize: 11)
     feedback.textColor = NativeLibraryRowText.muted
@@ -256,7 +316,7 @@ final class NativeLibraryNavigation: NSView, NSOutlineViewDataSource, NSOutlineV
     feedback.maximumNumberOfLines = 1
     let footerLine = NSBox()
     footerLine.boxType = .separator
-    for view in [plus, commands, scopePicker, libraryTrash, feedback, footerLine] {
+    for view in [plus, commands, scopePicker, profileButton, libraryTrash, feedback, footerLine] {
       view.translatesAutoresizingMaskIntoConstraints = false
       body.addSubview(view)
     }
@@ -286,16 +346,17 @@ final class NativeLibraryNavigation: NSView, NSOutlineViewDataSource, NSOutlineV
       footerLine.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: ModernSpacing.sidebarInset),
       footerLine.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -ModernSpacing.sidebarInset),
       footerLine.heightAnchor.constraint(equalToConstant: 1),
-      footerLine.bottomAnchor.constraint(equalTo: libraryTrash.topAnchor, constant: -4),
-      libraryTrash.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: ModernSpacing.sidebarInset),
-      libraryTrash.widthAnchor.constraint(equalToConstant: 92),
-      libraryTrash.heightAnchor.constraint(equalToConstant: 28),
-      libraryTrash.bottomAnchor.constraint(equalTo: body.bottomAnchor, constant: -ModernSpacing.sm),
-      app.settingsButton.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -ModernSpacing.sidebarInset),
-      app.settingsButton.widthAnchor.constraint(equalToConstant: ModernSpacing.compactControl),
-      app.settingsButton.heightAnchor.constraint(equalToConstant: 28),
-      app.settingsButton.centerYAnchor.constraint(equalTo: libraryTrash.centerYAnchor),
+      footerLine.bottomAnchor.constraint(equalTo: profileButton.topAnchor, constant: -ModernSpacing.xs),
+      profileButton.leadingAnchor.constraint(equalTo: footerLine.leadingAnchor),
+      profileButton.trailingAnchor.constraint(equalTo: footerLine.trailingAnchor),
+      profileButton.heightAnchor.constraint(equalToConstant: ModernSpacing.control),
+      profileButton.bottomAnchor.constraint(equalTo: body.bottomAnchor, constant: -ModernSpacing.sm),
+      libraryTrash.leadingAnchor.constraint(equalTo: profileButton.leadingAnchor),
+      libraryTrash.trailingAnchor.constraint(equalTo: profileButton.trailingAnchor),
+      libraryTrash.heightAnchor.constraint(equalTo: profileButton.heightAnchor),
+      libraryTrash.centerYAnchor.constraint(equalTo: profileButton.centerYAnchor)
     ])
+    refreshProfileFooter()
     refreshLibraryChrome()
   }
 
@@ -483,6 +544,7 @@ final class NativeLibraryNavigation: NSView, NSOutlineViewDataSource, NSOutlineV
   }
 
   func refresh() {
+    app.floatingWorkspace?.refreshQuickSearchIndex()
     restoreScopeForLibraryIfNeeded()
     if case .folder(let path) = scope {
       // The async index may still be empty while switching libraries.
@@ -1127,5 +1189,49 @@ extension NotesApp {
     navigation.selectScope(.all, clearSearch: false)
     setMenuVisible(true, animated: true)
     window.makeFirstResponder(searchField)
+  }
+}
+
+/// Artwork, label and chevron belong to one accessible button/hit target.
+/// Preserve real avatars as image content rather than tinting them as symbols.
+private final class LibraryProfileContent: NSView {
+  private let image = NSImageView()
+  private let initial = NSTextField(labelWithString: "")
+  private let nameLabel = NSTextField(labelWithString: "")
+  override func hitTest(_ point: NSPoint) -> NSView? { nil }
+  init() {
+    super.init(frame: .zero)
+    let avatar = NSView()
+    avatar.wantsLayer = true; avatar.layer?.cornerRadius = ModernSpacing.md; avatar.layer?.masksToBounds = true
+    let arrow = NSImageView(image: NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)!)
+    arrow.contentTintColor = .secondaryLabelColor
+    initial.alignment = .center; initial.font = .systemFont(ofSize: 12, weight: .semibold)
+    nameLabel.font = .systemFont(ofSize: 13, weight: .medium); nameLabel.lineBreakMode = .byTruncatingTail
+    nameLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    image.imageScaling = .scaleProportionallyUpOrDown
+    for v in [avatar, nameLabel, arrow] as [NSView] { addSubview(v); v.translatesAutoresizingMaskIntoConstraints = false }
+    for v in [image, initial] as [NSView] { avatar.addSubview(v); v.translatesAutoresizingMaskIntoConstraints = false }
+    NSLayoutConstraint.activate([
+      avatar.leadingAnchor.constraint(equalTo: leadingAnchor), avatar.centerYAnchor.constraint(equalTo: centerYAnchor),
+      avatar.widthAnchor.constraint(equalToConstant: ModernSpacing.xxl), avatar.heightAnchor.constraint(equalTo: avatar.widthAnchor),
+      image.leadingAnchor.constraint(equalTo: avatar.leadingAnchor), image.trailingAnchor.constraint(equalTo: avatar.trailingAnchor),
+      image.topAnchor.constraint(equalTo: avatar.topAnchor), image.bottomAnchor.constraint(equalTo: avatar.bottomAnchor),
+      initial.centerXAnchor.constraint(equalTo: avatar.centerXAnchor), initial.centerYAnchor.constraint(equalTo: avatar.centerYAnchor),
+      nameLabel.leadingAnchor.constraint(equalTo: avatar.trailingAnchor, constant: ModernSpacing.sm),
+      nameLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+      arrow.leadingAnchor.constraint(equalTo: nameLabel.trailingAnchor, constant: ModernSpacing.dense),
+      arrow.centerYAnchor.constraint(equalTo: centerYAnchor), arrow.widthAnchor.constraint(equalToConstant: 10),
+      arrow.heightAnchor.constraint(equalToConstant: 8), arrow.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor),
+      heightAnchor.constraint(equalTo: avatar.heightAnchor)
+    ])
+    setAccessibilityElement(false)
+    for v in [avatar, image, initial, nameLabel, arrow] as [NSView] { v.setAccessibilityElement(false) }
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  func update(name: String, avatar: NSImage?) {
+    nameLabel.stringValue = name; initial.stringValue = String(name.prefix(1)).uppercased()
+    image.image = avatar; image.isHidden = avatar == nil; initial.isHidden = avatar != nil
+    image.superview?.layer?.backgroundColor = ModernPalette.selection.cgColor
+    initial.textColor = ModernPalette.text; nameLabel.textColor = ModernPalette.text
   }
 }

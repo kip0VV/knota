@@ -32,7 +32,7 @@ jobs:
         with:
           node-version: '22'
       - name: Test export, security boundaries, reproducibility and search
-        run: node --test Tests/export-notes.test.cjs
+        run: node --test Tests/export-notes.test.cjs Tests/local-profile-export.test.cjs
       - name: Test application math rendering
         run: node Tests/markdown-math.cjs
       - name: Test application color formatting
@@ -87,6 +87,10 @@ jobs:
         run: bash scripts/test-canvas-table-revision.sh
       - name: Test folder tree navigation
         run: bash scripts/test-library-tree-revision.sh
+      - name: Test local profile storage, migration, ownership and security
+        run: |
+          bash scripts/test-local-profile.sh
+          bash scripts/test-profile-security.sh
       - name: Upload tree diagnostics
         if: always()
         uses: actions/upload-artifact@v7.0.2
@@ -173,6 +177,17 @@ jobs:
           mkdir -p "$CONTROL_SNAPSHOTS"
           bash scripts/test-controls-audit.sh 2>&1 | tee build/controls-audit-result.txt
         shell: bash
+      - name: Test native profile presentation and accent contrast
+        env:
+          PROFILE_CONTROL_SNAPSHOTS: ${{ github.workspace }}/build/profile-controls
+        run: |
+          set -euo pipefail
+          mkdir -p "$PROFILE_CONTROL_SNAPSHOTS"
+          bash scripts/test-controls-audit.sh --profile-presentation 2>&1 | tee build/profile-controls-result.txt
+      - name: Test actual window/profile navigation, privacy and migration
+        env:
+          KNOTA_WINDOW_QA_BUILD: ${{ github.workspace }}/build/window-profile-qa
+        run: bash scripts/test-window-profile-visuals.sh
       - name: Test workspace panel tabs
         run: bash scripts/test-workspace.sh --panel-tabs
       - name: Test portable attachments and day planning
@@ -196,6 +211,11 @@ jobs:
             build/bottom-map-qa/snapshots/*.png
             build/controls-audit-result.txt
             build/controls-audit/*.png
+            build/profile-controls-result.txt
+            build/profile-controls/*.png
+            build/window-profile-qa/build.log
+            build/window-profile-qa/native.log
+            build/window-profile-qa/snapshots/*.png
             build/workspace-test-result.txt
             build/attachments-test-result.txt
           if-no-files-found: warn

@@ -346,7 +346,7 @@ final class ModernPopUpButton: NSPopUpButton {
   }
   private var labelFont: NSFont { font ?? .systemFont(ofSize: 13, weight: .medium) }
   private var displayTitle: String { menuItem?.title ?? "" }
-  private var isHovering: Bool { isEnabled && hovering && window?.isKeyWindow == true && NSApp.isActive }
+  private var isHovering: Bool { isEnabled && hovering && window?.isKeyWindow == true && NSApp.isActive && (window.map { visibleRect.contains(convert($0.mouseLocationOutsideOfEventStream, from:nil)) } ?? false) }
   override class var defaultFocusRingType: NSFocusRingType { .default }
   override var focusRingMaskBounds: NSRect { bounds.insetBy(dx: 2, dy: 2) }
   override func drawFocusRingMask() {
@@ -387,7 +387,7 @@ final class ModernPopUpButton: NSPopUpButton {
   override func draw(_ dirtyRect: NSRect) {
     let look = ModernControlColors(self)
     let outline = NSBezierPath(roundedRect: bounds.insetBy(dx: 1, dy: 1), xRadius: 7, yRadius: 7)
-    let backdrop = isHovering ? look.hover : isBordered ? look.hover.withAlphaComponent(0.035) : .clear
+    let backdrop = ModernDropdown.isPresenting(anchoredAt: self) ? look.accent.withAlphaComponent(0.14) : isHovering ? look.hover : isBordered ? look.hover.withAlphaComponent(0.035) : .clear
     if backdrop.alphaComponent > 0 {
       let fill = ModernPalette.reduceTransparency ? ModernPalette.opaqueTint(backdrop, over: look.surface) : backdrop
       fill.setFill(); outline.fill()
@@ -462,6 +462,8 @@ final class ModernDropdown: NSObject {
   private var revealOffset = CGPoint.zero
   private var lifecycleTokens: [NSObjectProtocol] = []
   private var closing = false
+  private weak var contentPopup: ModernContentPopup?
+  private var usesForm = false
   private weak var anchor: NSView?
   private weak var owner: ModernPopUpButton?
   private weak var previousResponder: NSResponder?
@@ -488,6 +490,9 @@ final class ModernDropdown: NSObject {
 
   static func isPresenting(anchoredAt anchor: NSView) -> Bool { current?.anchor === anchor }
 
+  /// Profile lock deactivates child surfaces without re-focusing the editor.
+  static func dismissAll() { current?.dismiss(restore: false) }
+
   static func dismiss(anchoredAt anchor: NSView) {
     if let current, current.anchor === anchor { current.dismiss(restore: true) }
   }
@@ -512,11 +517,40 @@ final class ModernDropdown: NSObject {
                   preferredEdge: preferredEdge ?? (anchor.isFlipped ? .maxY : .minY))
   }
 
-  private func show(_ menu: NSMenu, at anchor: NSView, appearance: NSAppearance, preferredEdge: NSRectEdge) {
+  fileprivate static func show(form: ModernContentPopup, at anchor: NSView, preferredEdge: NSRectEdge) {
+    if let current { current.dismiss(restore: false) }
+    guard anchor.window != nil, let content = form.contentViewController?.view else { return }
+    let dropdown=ModernDropdown()
+    (anchor as? ModernButton)?.resetTransientHighlight()
+    dropdown.anchor=anchor; dropdown.contentPopup=form; dropdown.usesForm=true
+    dropdown.previousResponder=anchor.window?.firstResponder
+    dropdown.show(nil, at:anchor, appearance:form.appearance ?? anchor.effectiveAppearance, preferredEdge:preferredEdge, content:content)
+  }
+
+  fileprivate static func resize(_ form: ModernContentPopup) {
+    guard let current, current.contentPopup === form else { return }
+    current.layoutForm(form)
+  }
+  private func layoutForm(_ form: ModernContentPopup) {
+    let desired=form.contentSize
+    let visibleWidth = anchor?.window?.screen?.visibleFrame.width ?? 800
+    let size=NSSize(width:min(desired.width,max(120,visibleWidth-16)),height:min(desired.height,availableMenuHeight()))
+    let positioned=placement(for:size)
+    revealOffset=positioned.offset
+    body.frame.size=size
+    panel.setFrame(positioned.frame,display:panel.isVisible)
+    scroll.frame=body.bounds.insetBy(dx:1,dy:1)
+    scroll.hasVerticalScroller = desired.height > size.height
+    form.contentViewController?.view.frame.size=NSSize(width:max(1,size.width-2),height:max(1,desired.height-2))
+    panel.invalidateShadow()
+  }
+
+  private func show(_ menu: NSMenu?, at anchor: NSView, appearance: NSAppearance, preferredEdge: NSRectEdge, content: NSView? = nil) {
     guard let parent = anchor.window else { return }
     parentWindow = parent
     self.preferredEdge = preferredEdge
-    panel.identifier = NSUserInterfaceItemIdentifier("modernDropdownPanel")
+    panel.identifier = NSUserInterfaceItemIdentifier(usesForm ? "modernFormPanel" : "modernDropdownPanel")
+    panel.setAccessibilityLabel(anchor.accessibilityLabel() ?? (anchor as? NSButton)?.title ?? "Выбор")
     panel.isReleasedWhenClosed = false
     panel.isExcludedFromWindowsMenu = true
     panel.hidesOnDeactivate = true
@@ -540,10 +574,18 @@ final class ModernDropdown: NSObject {
     document.setAccessibilityElement(false)
     body.addSubview(scroll)
     panel.contentView = body
-    open(menu)
-    guard !rows.isEmpty else { closeMenus(); return }
+    if let content, let form=contentPopup {
+      scroll.documentView=content
+      // Inherit one rounded surface; do not attach a second border to the form.
+      scroll.wantsLayer=true; scroll.layer?.cornerRadius=9; scroll.layer?.masksToBounds=true
+      layoutForm(form)
+    } else if let menu {
+      open(menu)
+      guard !rows.isEmpty else { closeMenus(); return }
+    } else { return }
     Self.current = self
-    owner?.needsDisplay = true
+    anchor.needsDisplay=true
+    (anchor as? NSControl)?.setAccessibilityExpanded(true)
     parent.addChildWindow(panel, ordered: .above)
     let reduceMotion = Self.reduceMotionOverride ?? NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     let reduceTransparency = Self.reduceTransparencyOverride ?? NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency
@@ -563,7 +605,10 @@ final class ModernDropdown: NSObject {
     }
     // Install the presentation animation before the panel becomes visible.
     panel.makeKeyAndOrderFront(nil)
-    panel.makeFirstResponder(body)
+    if let form=contentPopup {
+      if let focus=form.initialResponder { panel.makeFirstResponder(focus) }
+      else { panel.selectNextKeyView(nil) }
+    } else { panel.makeFirstResponder(body) }
     let mouseDown: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
     localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, mouseDown]) { [weak self] event in
       guard let self else { return event }
@@ -757,11 +802,13 @@ final class ModernDropdown: NSObject {
     lifecycleTokens.forEach(NotificationCenter.default.removeObserver)
     lifecycleTokens.removeAll()
     if Self.current === self { Self.current = nil }
-    owner?.needsDisplay = true
+    anchor?.needsDisplay = true
+    (anchor as? NSControl)?.setAccessibilityExpanded(false)
     parent?.removeChildWindow(panel)
     panel.orderOut(nil)
     (anchor as? ModernButton)?.resetTransientHighlight()
     closeMenus()
+    contentPopup?.didClose()
     if restore, let parent, parent.isVisible {
       if wasKey { parent.makeKey() }
       if let responder { parent.makeFirstResponder(responder) }
@@ -792,6 +839,10 @@ final class ModernDropdown: NSObject {
 
   private func key(_ event: NSEvent) -> Bool {
     guard panel.isVisible && !closing else { return false }
+    if usesForm {
+      if event.keyCode == 53 { dismiss(restore:true); return true }
+      return contentPopup?.handleKey?(event) == true
+    }
     let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
     let typed = event.charactersIgnoringModifiers ?? ""
     let hasShortcutModifier = !flags.intersection([.command, .option, .control]).isEmpty
@@ -841,6 +892,28 @@ final class ModernDropdown: NSObject {
 
 }
 
+/// Native form controls and searchable tables share the command menu's
+/// transient window, anchor state, keyboard dismissal and screen placement.
+final class ModernContentPopup {
+  var contentViewController: NSViewController?
+  var appearance: NSAppearance?
+  var contentSize = NSSize(width:240,height:160) { didSet {
+    if isShown && contentSize != oldValue { ModernDropdown.resize(self) }
+  } }
+  weak var initialResponder: NSView?
+  var onClose: (() -> Void)?
+  var handleKey: ((NSEvent) -> Bool)?
+  private weak var anchor:NSView?
+  var isShown: Bool { anchor.map { ModernDropdown.isPresenting(anchoredAt:$0) } ?? false }
+  func show(relativeTo _: NSRect, of anchor:NSView, preferredEdge:NSRectEdge) {
+    self.anchor=anchor
+    ModernDropdown.show(form:self,at:anchor,preferredEdge:preferredEdge)
+  }
+  func close() { if let anchor { ModernDropdown.dismiss(anchoredAt:anchor) } }
+  func performClose(_ sender: Any?) { close() }
+  fileprivate func didClose() { anchor=nil; let action=onClose; onClose=nil; action?() }
+}
+
 private struct DropdownLook {
   let surface: NSColor
   let line: NSColor
@@ -869,8 +942,7 @@ private struct DropdownLook {
       hover = dark ? .white.withAlphaComponent(0.06) : .black.withAlphaComponent(0.045)
       pressed = dark ? .white.withAlphaComponent(0.13) : .black.withAlphaComponent(0.11)
     }
-    let baseAccent = dark == ModernPalette.dark ? ModernPalette.accent
-      : ModernPalette.color(dark ? "#9A85E8" : "#497FE0")
+    let baseAccent = ModernPalette.accent(inDark: dark)
     selected = ModernPalette.opaqueTint(baseAccent.withAlphaComponent(dark ? 0.15 : 0.09), over: surface)
     // On light surfaces (including a light canvas in a dark app), a slightly
     // deeper variant of the existing accent keeps the small check/focus legible.

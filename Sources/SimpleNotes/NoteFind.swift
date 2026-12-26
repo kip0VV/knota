@@ -92,7 +92,7 @@ extension NotesApp {
     if expanded { contents.isHidden = false }
     else {
       // End field editing first: AppKit can commit the old field-editor value.
-      window?.makeFirstResponder(mode.selectedSegment == 0 ? editor : preview)
+      (mode.selectedSegment == 0 ? editor.window : preview?.window ?? window)?.makeFirstResponder(mode.selectedSegment == 0 ? editor : preview)
       noteFindField.stringValue = ""
       updateNoteFind(reset: true)
     }
@@ -126,11 +126,12 @@ extension NotesApp {
   @objc func focusNoteFind() {
     if quickMode { expandQuickNote() }
     setNoteFindExpanded(true)
-    window.makeFirstResponder(noteFindField)
+    (noteFindField.window ?? window).makeFirstResponder(noteFindField)
     noteFindField.selectText(nil)
   }
 
   func scheduleNoteFind(reset: Bool = false, scroll: Bool = false) {
+    guard !profileAccessBlocked else { return }
     noteFindGeneration += 1
     noteFindWork?.cancel()
     let work = DispatchWorkItem { [weak self] in self?.updateNoteFind(reset: reset, scroll: scroll) }
@@ -140,6 +141,7 @@ extension NotesApp {
   }
 
   func updateNoteFind(reset: Bool = false, scroll: Bool = false) {
+    guard !profileAccessBlocked else { return }
     noteFindWork?.cancel()
     noteFindWork = nil
     noteFindGeneration += 1

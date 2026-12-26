@@ -1,0 +1,107 @@
+PASS 1: Isolated application index ready
+PASS 2: No pre-created profile; first-use starts offline
+PROFILE MODAL OBSERVED  visible true
+PROFILE MODAL ACTION Создать и подключить elapsed 0.0
+PROFILE MODAL OBSERVED  visible true
+PROFILE MODAL ACTION Отмена elapsed 0.0
+PASS 3: Native first-use wizard can cancel actual library consent
+PASS 4: Cancellation writes no profile, backup or ownership binding
+PASS 5: Cancellation keeps every original Markdown byte
+PROFILE MODAL OBSERVED  visible true
+CAPTURE <exact-qa>/snapshots/13-first-profile.png
+PROFILE MODAL ACTION Создать и подключить elapsed 0.0
+PROFILE MODAL OBSERVED  visible true
+CAPTURE <exact-qa>/snapshots/14-migration-confirmation.png
+PROFILE MODAL ACTION Подключить elapsed 0.0
+PASS 6: Native first-use dialog persists the actual name/avatar, no password or server
+PASS 7: Actual attachment owns the original existing library
+PASS 8: Exactly one verified backup for first migration
+PASS 9: Backup through the real migration UI contains all six original Markdown files
+PASS 10: Migration dialog preserved original note bytes and IDs
+PASS 11: Map closed by default
+PASS 12: Actual WebKit road map content rendered
+QA real screen recording preflight: false
+CAPTURE <exact-qa>/snapshots/01-main-dark.png
+SCENE 01-main-dark content (1160.0, 760.0) frame (1160.0, 792.0) WebKit probe [812.0, 632.0, 760.0, 4981.0, -22.1875]
+CAPTURE <exact-qa>/snapshots/02-library-hidden.png
+SCENE 02-library-hidden content (1160.0, 760.0) frame (1160.0, 792.0) WebKit probe [1088.0, 632.0, 760.0, 4981.0, -22.1875]
+PASS 13: Short title drawn in full when library hidden
+PASS 14: Title uses actual document name and full tooltip
+TITLE WIDTH 103.0 intrinsic 103.0 actual label 74.0 needed glyphs 74.0
+PASS 15: Real short title's available draw width fits every glyph in the wide window
+CAPTURE <exact-qa>/snapshots/03-document-menu.png
+POP 03-document-menu frame (233.0, 390.0)
+ACTION_ROWS В избранное | Закрепить заметку |  | Переименовать… | Переместить в… |  | Вид текста | Режим фокуса | Оглавление |  | Вынести в отдельное окно | История изменений… | Экспорт PDF… |  | Другие действия |  | Переместить в Корзину…
+CAPTURE <exact-qa>/snapshots/04-bottom-map.png
+SCENE 04-bottom-map content (1160.0, 760.0) frame (1160.0, 792.0) WebKit probe [812.0, 385.0, 760.0, 4981.0, -22.1875]
+CAPTURE <exact-qa>/snapshots/05-map-picker.png
+POP 05-map-picker frame (300.0, 234.0)
+PASS 16: Actual target rendered after map navigation
+PASS 17: Correct UUID
+PASS 18: Back resolves original note and location
+PASS 19: Restored middle paragraph
+PASS 20: Forward target rendered
+PASS 21: Forward navigation
+PASS 22: Source restored after forward
+PASS 23: Actual dropdown selection: Новое окно той же карты
+PASS 24: Independent real map window
+PASS 25: Return from full graph retains middle of exact note
+PASS 26: Separate graph window did not reset reading
+CAPTURE <exact-qa>/snapshots/06-main-light.png
+SCENE 06-main-light content (1160.0, 760.0) frame (1160.0, 792.0) WebKit probe [812.0, 632.0, 760.0, 4981.0, -22.1875]
+CAPTURE <exact-qa>/snapshots/07-compact-light.png
+SCENE 07-compact-light content (640.0, 430.0) frame (640.0, 462.0) WebKit probe [568.0, 302.0, 520.0, 6853.0, -22.1875]
+CAPTURE <exact-qa>/snapshots/08-profile-menu.png
+POP 08-profile-menu frame (240.0, 161.0)
+CAPTURE <exact-qa>/snapshots/09-appearance-settings.png
+POP 09-appearance-settings frame (900.0, 682.0)
+PASS 27: Actual dropdown selection: Синий
+PASS 28: Real accent menu persists to this profile's registry
+PASS 29: Existing settings preview and main editor both adopt the saved color
+CAPTURE <exact-qa>/snapshots/09b-selected-profile-accent.png
+POP 09b-selected-profile-accent frame (900.0, 682.0)
+PASS 30: Actual dropdown selection: По умолчанию
+PASS 31: Restart reader sees the restored default
+PASS 32: Actual dropdown selection: Вынести в отдельное окно
+PASS 33: Document title's separate-window command actually exposes a reader/editor
+PASS 34: Separate reader shows actual source file
+PASS 35: Exact source in separate note window
+CAPTURE <exact-qa>/snapshots/12-independent-reading.png
+PASS 36: Closing additional note window keeps source in original
+PASS 37: Global indexed search over the hidden library
+PASS 38: Unique title result on synthetic library
+CAPTURE <exact-qa>/snapshots/11-global-search.png
+POP 11-global-search frame (460.0, 300.0)
+PASS 39: Escape preserves active document and hidden library
+PASS 40: Enrolled fixture controller via injected local authenticator
+PASS 41: Enrollment did not lock current window prematurely
+PASS 42: Detached source still opens after profile enrollment
+PASS 43: Actual dropdown selection: Заблокировать профиль
+PASS 44: Main and settings windows hidden before unlock
+PASS 45: Locked profile stops external watchers
+PASS 46: Real detached note is hidden and redacted while locked
+CAPTURE <exact-qa>/snapshots/10-profile-locked.png
+POP 10-profile-locked frame (440.0, 332.0)
+PASS 47: Stale direct document-open route cannot bypass lock
+PASS 48: Lock content contains no private fixture titles/text
+PASS 49: Cancelled authentication retains shield
+PASS 50: Authorised synthetic response restores access
+PASS 51: Only fixture authorization performed
+PASS 52: Unlock preserves exact open test document
+PASS 53: Unlock resumes external file watcher
+PASS 54: Successful unlock restores the actual detached note
+PASS 55: New synthetic long-name note indexed
+PASS 56: Full long name survives truncation and is accessible
+CAPTURE <exact-qa>/snapshots/15-long-title-system.png
+SCENE 15-long-title-system content (1160.0, 760.0) frame (1160.0, 792.0) WebKit probe [812.0, 632.0, 760.0, 0.0, 4958.8125]
+PASS 57: Long name at 640 pt does not overlap reading and map controls
+PASS 58: Both key actions and actual name remain available at 640 pt
+CAPTURE <exact-qa>/snapshots/16-long-title-compact.png
+SCENE 16-long-title-compact content (640.0, 430.0) frame (640.0, 462.0) WebKit probe [568.0, 302.0, 520.0, 0.0, 6830.8125]
+PASS 59: Actual unsaved editor buffer before locking
+PASS 60: Dirty editor is not visible during lock
+PASS 61: Lock cannot overwrite the Markdown with a blank/redacted view
+PASS 62: Unlock after dirty editor lock
+PASS 63: Actual unsaved text survives same-note unlock
+PASS 64: Every synthetic document unchanged
+RESULT: 64 passed, 0 failed, 17 native screenshots, 8 with real WebKit pixels

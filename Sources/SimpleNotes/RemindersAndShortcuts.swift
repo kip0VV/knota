@@ -366,6 +366,7 @@ extension NotesApp: UNUserNotificationCenterDelegate {
   }
 
   func rescheduleReminders() {
+    guard !profileAccessBlocked else { return }
     for (path, record) in reminderRecords
     where FileManager.default.fileExists(atPath: root.appendingPathComponent(path).path) {
       scheduleReminder(path: path, record: record)
@@ -412,8 +413,11 @@ extension NotesApp: UNUserNotificationCenterDelegate {
     _ center: UNUserNotificationCenter, willPresent notification: UNNotification,
     withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
   ) {
-    DispatchQueue.main.async { [weak self] in self?.refreshReminderList() }
-    completionHandler([.banner, .sound])
+    DispatchQueue.main.async { [weak self] in
+      guard let self, !self.profileAccessBlocked else { completionHandler([]); return }
+      self.refreshReminderList()
+      completionHandler([.banner, .sound])
+    }
   }
 
   func userNotificationCenter(
@@ -423,7 +427,7 @@ extension NotesApp: UNUserNotificationCenterDelegate {
     let info = response.notification.request.content.userInfo
     DispatchQueue.main.async { [weak self] in
       defer { completionHandler() }
-      guard let self = self, let path = info["notePath"] as? String,
+      guard let self = self, self.allowProfileContent(), let path = info["notePath"] as? String,
         let folder = info["notesDirectory"] as? String
       else { return }
       let url = URL(fileURLWithPath: folder).appendingPathComponent(path)

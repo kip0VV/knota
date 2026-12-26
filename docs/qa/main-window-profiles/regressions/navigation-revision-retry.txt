@@ -1,0 +1,228 @@
+Sources/SimpleNotes/ModernInterface.swift:684:10: warning: 'onChange(of:perform:)' was deprecated in macOS 14.0: Use `onChange` with a two or zero parameter action closure instead. [#DeprecatedDeclaration]
+682 |         .contentShape(Rectangle())
+683 |         .onHover { hovering = $0 }
+684 |         .onChange(of: windowState) { if $0 == .inactive { hovering=false } }
+    |          `- warning: 'onChange(of:perform:)' was deprecated in macOS 14.0: Use `onChange` with a two or zero parameter action closure instead. [#DeprecatedDeclaration]
+685 |     }
+686 |   }
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+PASS: Startup Home and graph ready
+PASS: Five actual enabled Home directions
+PASS: Five exact user-facing direction labels
+Home layout wide=true: frame=(0.0, 0.0, 1200.0, 800.0) cards=[(100.0, 144.0, 494.0, 178.0), (606.0, 144.0, 494.0, 178.0), (100.0, 334.0, 494.0, 178.0), (606.0, 334.0, 494.0, 178.0), (100.0, 524.0, 1000.0, 112.0)]
+PASS: Home cards follow the shared vertical 12pt guide
+PASS: Home two-column card gap follows the same grid
+PASS: Wide top row has equal Notes and Board cards
+PASS: Second row Plan and Dates
+PASS: Graph full-width third row
+PASS: Five actual enabled Home directions
+PASS: Five exact user-facing direction labels
+Home layout wide=false: frame=(0.0, 0.0, 640.0, 650.0) cards=[(16.0, 144.0, 608.0, 142.0), (16.0, 298.0, 608.0, 142.0), (16.0, 452.0, 608.0, 142.0), (16.0, 606.0, 608.0, 142.0), (16.0, 760.0, 608.0, 112.0)]
+PASS: Home cards follow the shared vertical 12pt guide
+PASS: Narrow Home has five stacked routes in reading order
+PASS: Narrow scroll reaches the actual fifth home card
+PASS: Five actual enabled Home directions
+PASS: Five exact user-facing direction labels
+Home layout wide=true: frame=(0.0, 0.0, 1200.0, 800.0) cards=[(100.0, 144.0, 494.0, 178.0), (606.0, 144.0, 494.0, 178.0), (100.0, 334.0, 494.0, 178.0), (606.0, 334.0, 494.0, 178.0), (100.0, 524.0, 1000.0, 112.0)]
+PASS: Home cards follow the shared vertical 12pt guide
+PASS: Home two-column card gap follows the same grid
+PASS: Wide top row has equal Notes and Board cards
+PASS: Second row Plan and Dates
+PASS: Graph full-width third row
+PASS: Five actual enabled Home directions
+PASS: Five exact user-facing direction labels
+Home layout wide=false: frame=(0.0, 0.0, 640.0, 650.0) cards=[(16.0, 144.0, 608.0, 142.0), (16.0, 298.0, 608.0, 142.0), (16.0, 452.0, 608.0, 142.0), (16.0, 606.0, 608.0, 142.0), (16.0, 760.0, 608.0, 112.0)]
+PASS: Home cards follow the shared vertical 12pt guide
+PASS: Narrow Home has five stacked routes in reading order
+PASS: Narrow scroll reaches the actual fifth home card
+Capture focused: key=false, responder=Optional(<NSTextView: 0xb0bac7c00>
+    Frame = {{0.00, 0.00}, {918.00, 24.00}}, Bounds = {{0.00, 0.00}, {918.00, 24.00}}
+    Horizontally resizable: NO, Vertically resizable: YES
+    MinSize = {918.00, 24.00}, MaxSize = {40000.00, 40000.00}
+), currentEditor=true, width=1.0
+PASS: Home capture retains actual native field editor
+PASS: Inactive Home window correctly avoids false keyboard focus outline
+LIMITATION: synthetic main remained non-key; active 1.5–2pt focus visual not verified
+Capture idle: key=false, responder=Optional(<NSTextView: 0xb0bac7c00>
+    Frame = {{22.00, 6.00}, {180.50, 16.00}}, Bounds = {{0.00, 0.00}, {180.50, 16.00}}
+    Horizontally resizable: NO, Vertically resizable: YES
+    MinSize = {180.50, 16.00}, MaxSize = {40000.00, 40000.00}
+), currentEditor=false, width=1.0
+PASS: Home capture idle returns neutral outline
+PASS: Enabled actual control: nativeHomeNotes
+PASS: Notes direction opens actual text list
+PASS: All four navigation buttons share the leading native titlebar accessory
+PASS: Compact navigation: image, accessible action, tooltip and hit area for Библиотека
+PASS: Compact navigation: image, accessible action, tooltip and hit area for Назад
+PASS: Compact navigation: image, accessible action, tooltip and hit area for Вперёд
+PASS: Compact navigation: image, accessible action, tooltip and hit area for Главная
+PASS: Left group: system-grid spacing and common baseline in actual window coordinates
+PASS: Left group: system-grid spacing and common baseline in actual window coordinates
+PASS: Left group: system-grid spacing and common baseline in actual window coordinates
+PASS: Leading controls do not overlap the traffic lights
+PASS: Navigation stays grouped at the leading edge
+PASS: Enabled actual control: standardListToggle
+PASS: Actual titlebar library button hides library and announces how to restore it
+PASS: Enabled actual control: standardListToggle
+PASS: Actual titlebar library button restores library and describes its new action
+PASS: Actual dirty note and undo
+PASS: Enabled actual control: nativeHomeBoards
+PASS: Empty Boards scope is real and creates nothing
+PASS: Entering empty Boards retains unsaved note/selection/undo
+PASS: Empty board discovery writes no Markdown file
+PASS: Enabled actual control: nativeHomeNotes
+PASS: Notes returns same live dirty editor
+PASS: Dirty note actual undo still works
+PASS: Enabled actual control: nativeHomeBoards
+PASS: Enabled actual control: emptyBoardCreate
+PASS: Explicit Create Board writes new portable board and opens drawing
+PASS: Explicit pure board persists a genuine empty canvas JSON
+PASS: Pure board shows drawing only, no hidden text return
+PASS: New board stays in board scope
+PASS: Pure board is portable metadata, not a conversion of dirty note
+PASS: Enabled actual control: pen
+PASS: Actual native pen gesture adds board drawing
+PASS: Board canvas explicit persisted flush
+PASS: Stored pure board drawing matches native canvas
+PASS: Board renamed and indexed by same UUID
+PASS: Pure board reopen after rename restores actual drawing and never text
+PASS: Rename preserves canvas association
+PASS: Legacy source indexed
+PASS: Legacy source now opens as text only
+PASS: No text/sketch mode selector
+PASS: Direct legacy mode cannot open a hybrid canvas
+PASS: Enabled actual control: nativeHomeBoards
+PASS: Explicit Boards entrance indexed a separate legacy drawing
+PASS: Separated drawing opens as independent pure board
+PASS: Original legacy text, association and drawing remain byte-safe for recovery
+PASS: Source remains ordinary text only
+PASS: Missing imported board indexed
+PASS: Missing board shows honest unavailable state, no text fallback
+PASS: Missing board browse creates no hidden xattr or content
+PASS: Enabled actual control: nativeHomeNotes
+PASS: All Notes excludes standalone boards, preserves original text
+PASS: Enabled actual control: nativeHomeBoards
+PASS: Boards scope lists only standalone board documents
+PASS: Enabled actual control: nativeHomePlan
+PASS: Full planning replaces workspace view, not note state
+PASS: Full planning header uses matching Home title
+PASS: Planning surface fills workspace inset by 12pt
+PASS: Planning preserves current note and library width
+PASS: Home plan opens actual selected day
+PASS: Enabled actual control: fullPlanningMenu
+PASS: Actual reachable dropdown command: Вынести в отдельное окно
+PASS: Day plan independent window
+PASS: Detach returns Home with same DayPlan model
+PASS: Enabled actual control: redockWorkspacePanel
+PASS: Full planning replaces workspace view, not note state
+PASS: Full planning header uses matching Home title
+PASS: Planning surface fills workspace inset by 12pt
+PASS: Planning preserves current note and library width
+PASS: DayPlan redock preserves original native controller
+PASS: Enabled actual control: nativeHomeTaskBoard
+PASS: Full planning replaces workspace view, not note state
+PASS: Full planning header uses matching Home title
+PASS: Planning surface fills workspace inset by 12pt
+PASS: Planning preserves current note and library width
+PASS: Enabled actual control: fullPlanningMenu
+PASS: Actual reachable dropdown command: Вынести в отдельное окно
+PASS: Date board independent window
+PASS: DateBoard detach returns Home and retains same canvas
+PASS: Enabled actual control: redockWorkspacePanel
+PASS: Full planning replaces workspace view, not note state
+PASS: Full planning header uses matching Home title
+PASS: Planning surface fills workspace inset by 12pt
+PASS: Planning preserves current note and library width
+PASS: DateBoard redock same actual content
+PASS: Warm dates widget opens only standalone window, main remains hidden
+PASS: Warm day widget opens exact date standalone, main remains hidden
+PASS: Enabled actual control: nativeHomePlan
+PASS: Widget borrows existing full DayPlan into independent window without activating main
+PASS: Closing borrowed plan returns live page
+PASS: Enabled actual control: nativeHomeConnections
+PASS: Graph opens full workspace in the main window
+PASS: Graph hides notes/library and never opens a floating graph window by default
+PASS: Graph canvas occupies the full main content area
+PASS: Enabled actual control: connectionsMapActions
+PASS: Actual reachable dropdown command: Новая карта…
+MODAL OBSERVED: window 13072, visible=true, after 0.06410354166291654s
+MODAL ACTION: Сохранить, poll=1, observed=0.0s, elapsed=0.06410354166291654s
+PASS: Actual named map command confirmed
+PASS: Enabled actual control: connectionsMapAdd
+PASS: Actual graph searchable popup opened
+PASS: Actual picker search action
+PASS: Actual unique document in picker: Обычная заметка
+PASS: Picker Return chooses actual matching row
+PASS: Picker closes
+PASS: Enabled actual control: connectionsMapAdd
+PASS: Actual graph searchable popup opened
+PASS: Actual picker search action
+PASS: Actual unique document in picker: Переименованная доска
+PASS: Picker Return chooses actual matching row
+PASS: Picker closes
+PASS: Actual picker adds both Note and standalone Board to same map
+PASS: Default graph insertion keeps both cards unobstructed and visible
+PASS: Actual mouse connection between two separately placed documents
+PASS: Actual map presentation distinguishes board document kind
+PASS: Enabled actual control: connectionsMapZoomIn
+PASS: Live graph session has undo history
+PASS: Narrow main graph keeps five real controls within the floating toolbar
+PASS: Enabled actual control: connectionsMapActions
+PASS: Actual reachable dropdown command: Вынести в отдельное окно
+PASS: Graph detaches to an independent window and restores Home
+PASS: Detach moves exact same graph controller and canvas to separate window
+PASS: Map composition, zoom and live undo session survive detach
+PASS: Enabled actual control: redockWorkspacePanel
+PASS: Titlebar return remounts live graph in main
+PASS: Reattach preserves live graph session and hides the detached window
+PASS: Enabled actual control: connectionsMapUndo
+PASS: Actual undo remains available after detach/reattach
+PASS: Enabled actual control: connectionsMapRedo
+PASS: Actual redo restores original graph
+PASS: Enabled actual control: connectionsMapOpen
+PASS: Actual map card opens pure board
+PASS: Graph open retains pure drawing, not text editor
+PASS: Enabled actual control: nativeHomeConnections
+PASS: Reopening graph from Home restores exact same composition and viewport
+PASS: Direct note navigation cleanly leaves full graph
+PASS: Live settings background follows the active theme: dark
+PASS: Settings widget page retains usable geometry in dark
+PASS: Settings page remains aligned: Основные
+PASS: Settings page remains aligned: Редактор
+PASS: Settings page remains aligned: Планирование
+PASS: Settings page remains aligned: Виджеты
+PASS: Settings page remains aligned: Горячие клавиши
+PASS: Settings page remains aligned: Экспорт PDF
+PASS: Settings page remains aligned: Панели
+PASS: Live settings background follows the active theme: light
+PASS: Settings widget page retains usable geometry in light
+PASS: Settings page remains aligned: Основные
+PASS: Settings page remains aligned: Редактор
+PASS: Settings page remains aligned: Планирование
+PASS: Settings page remains aligned: Виджеты
+PASS: Settings page remains aligned: Горячие клавиши
+PASS: Settings page remains aligned: Экспорт PDF
+PASS: Settings page remains aligned: Панели
+PASS: Materials controls fit on the shared panel grid in dark
+PASS: Enabled actual control: attachments.add
+PASS: Material picker opens
+PASS: Enabled actual control: noteLinkPicker.cancel
+PASS: Material picker closes without mutation
+PASS: Enabled actual control: attachments.close
+PASS: Materials controls fit on the shared panel grid in light
+PASS: Enabled actual control: attachments.add
+PASS: Material picker opens
+PASS: Enabled actual control: noteLinkPicker.cancel
+PASS: Material picker closes without mutation
+PASS: Enabled actual control: attachments.close
+PASS: Cold real URL entry never opens/keys main notes
+PASS: Cold date widget opens independent DateBoard
+PASS cold date-board: 2 checks
+PASS: Actual fresh process cold widget route: date-board
+PASS: Cold real URL entry never opens/keys main notes
+PASS: Cold DayPlan widget opens exact day in independent window
+PASS cold day-plan: 2 checks
+PASS: Actual fresh process cold widget route: day-plan
+PASS: Original normal and legacy Markdown not overwritten
+PASS NavigationRevision: 195 checks; five routes, pure board, full planning, warm/cold utility, mixed graph

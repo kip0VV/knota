@@ -90,7 +90,8 @@ window.findInNote = (query, requestedIndex, scroll) => {
     CSS.highlights.delete('note-current');
   }
   clearNoteFindPaint();
-  window.getSelection()?.removeAllRanges();
+  // Find owns the paint layer only. A passive repaint (for example after
+  // a width change) must never erase the reader's actual selection.
 
   if (!query.trim()) return {count:0,index:0};
 

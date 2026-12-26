@@ -294,8 +294,11 @@ favoriteLink.queryItems!.append(URLQueryItem(name: "library", value: WidgetBoard
 notes.openCalendarNoteURL(favoriteLink.url!)
 check(notes.currentURL?.path == ordinary.path && notes.menuVisible,
       "A stale widget link from a different library cannot open a same-named favorite")
+let favoriteOwner = UUID()
+try WidgetBoardBridge.configurePrivacy(profileID: favoriteOwner, library: notes.root, enabled: false)
 favoriteLink.queryItems = [URLQueryItem(name: "id", value: notes.relativePath(prominent)),
-                           URLQueryItem(name: "library", value: WidgetBoardBridge.libraryKey(notes.root))]
+                           URLQueryItem(name: "library", value: WidgetBoardBridge.libraryKey(notes.root)),
+                           URLQueryItem(name: "owner", value: favoriteOwner.uuidString)]
 notes.openCalendarNoteURL(URL(string: "simplenotes://favorites")!)
 check(notes.menuVisible && flatten(notes.tree).map(\.url.path) == [prominent.path], "Favorites widget background shows filtered sidebar")
 notes.openCalendarNoteURL(favoriteLink.url!)

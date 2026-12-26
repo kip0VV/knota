@@ -122,7 +122,7 @@ func dropdownRows()->[NSButton]{NSApp.windows.filter(\.isVisible).compactMap(\.c
 func dropdown(_ title:String)->NSButton? {dropdownRows().first{$0.accessibilityLabel()==title}}
 func choose(_ title:String)->Bool {guard let item=dropdown(title),item.isEnabled else{check(false,"Reachable dropdown: "+title);print("Rows: "+dropdownRows().map{$0.accessibilityLabel() ?? "?"}.joined(separator:", "));return false};item.performClick(nil);spin();check(true,"Actual dropdown selection: "+title);return true}
 func clickLabel(_ label:String,_ w:NSWindow)->Bool {guard let b=byLabel(label,w),b.isEnabled else{check(false,"Reachable button "+label);return false};b.performClick(nil);spin();return true}
-func menu(_ w:NSWindow)->Bool {clickLabel("Действия с заметкой",w)}
+func menu(_ w:NSWindow)->Bool {click("noteDocumentTitle",w)}
 func closeMenu(){if let row=dropdownRows().first,let window=row.window{key(53,"\u{1b}",row);spin();window.orderOut(nil)}}
 func confirm(_ title:String,_ operation:()->Void)->Bool {
   var clicked=false
@@ -204,6 +204,10 @@ measureHeader("wide reading")
 require(menu(w),"Open actual note actions menu")
 if let pop=dropdownRows().first?.window{capture(pop,"01a-note-menu")}
 check(dropdown("Создать доску…")==nil && dropdown("Создать доску")==nil,"Create board not duplicated in note actions")
+require(choose("Другие действия"),"Open real secondary document commands")
+check(dropdown("Создать доску…")==nil && dropdown("Создать доску")==nil && dropdown("Открыть набросок")==nil,"Secondary document menu does not offer a global board or legacy hybrid mode")
+check(dropdown("На полотно дат…")?.isEnabled==true,"Existing scheduling action remains enabled from document title")
+require(choose("Назад"),"Return to original title menu")
 // Actual common app menu retains explicit board creation.
 let commonInsertion=NSApp.mainMenu?.items.first(where:{$0.title=="Вставка"})?.submenu
 if let commonInsertion{app.menuNeedsUpdate(commonInsertion)}

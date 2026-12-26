@@ -623,7 +623,7 @@ private final class CardTextView: NSTextView {
 final class DateBoardEditor: NSWindowController {
   let date = NSDatePicker()
   let monthPicker = NSDatePicker()
-  private var calendarPopover: NSPopover?
+  private var calendarPopover: ModernContentPopup?
   let text: NSTextView = CardTextView()
   let priority = ModernPopUpButton(frame: .zero, pullsDown: false)
   let note = ModernPopUpButton(frame: .zero, pullsDown: false)
@@ -758,7 +758,7 @@ final class DateBoardEditor: NSWindowController {
     let controller = NSViewController()
     controller.view = NSView(frame: NSRect(x: 0, y: 0, width: monthPicker.frame.width + 24, height: monthPicker.frame.height + 24))
     monthPicker.setFrameOrigin(NSPoint(x: 12, y: 12)); controller.view.addSubview(monthPicker)
-    let popover = NSPopover(); popover.behavior = .transient; popover.animates = false
+    let popover = ModernContentPopup(); popover.initialResponder=monthPicker
     popover.contentViewController = controller; popover.contentSize = controller.view.frame.size
     calendarPopover = popover
     popover.show(relativeTo: sender.bounds, of: sender, preferredEdge: .maxY)
@@ -1292,14 +1292,28 @@ final class DateBoardController: NSWindowController, NSWindowDelegate {
   }
 }
 
+/// Must be called after profile migration has saved its backup. Existing
+/// portable sections are authoritative; legacy preferences are never removed.
+func preparePortablePlanningForProfile(_ root: URL, defaults: UserDefaults) throws {
+  let store = PortablePlanningStore(root)
+  if try store.read() != nil {
+    _ = try DateDayPlanStore(defaults: defaults).load(root)
+  }
+  if !(try LegacyPlanning.raw(defaults, library: root)).isEmpty {
+    _ = try store.update(defaults: defaults, migrate: true) { _ in false }
+  }
+}
+
 extension NotesApp {
   @objc func showDayPlan() { showDayPlan(day: nil) }
   func showDayPlan(day: String?) {
+    guard allowProfileContent() else { return }
     if floatingWorkspace?.showStandardPlanning(.today, day: day) == true { return }
     if dateBoardController == nil { dateBoardController = DateBoardController(app: self) }
     dateBoardController?.presentDayPlan(day: day)
   }
   func showDayPlanFromWidget(day: String?) {
+    guard allowProfileContent() else { return }
     if dateBoardController == nil { dateBoardController = DateBoardController(app: self) }
     guard let board = dateBoardController else { return }
     let controller = board.sharedDayPlanController()
@@ -1316,6 +1330,7 @@ extension NotesApp {
     floatingWorkspace?.refreshExternalPlanningPage()
   }
   func showDateBoardFromWidget() {
+    guard allowProfileContent() else { return }
     if dateBoardController == nil { dateBoardController = DateBoardController(app: self) }
     guard let controller = dateBoardController, let board = controller.window else { return }
     controller.reloadLibrary()
@@ -1329,6 +1344,7 @@ extension NotesApp {
     floatingWorkspace?.refreshExternalPlanningPage()
   }
   @objc func showDateBoard() {
+    guard allowProfileContent() else { return }
     if floatingWorkspace?.showStandardPlanning(.board) == true { return }
     if dateBoardController == nil { dateBoardController = DateBoardController(app: self) }
     dateBoardController?.reloadLibrary()
@@ -1339,6 +1355,7 @@ extension NotesApp {
     NSApp.activate(ignoringOtherApps: true)
   }
   @objc func addCurrentNoteToDateBoard() {
+    guard allowProfileContent() else { return }
     guard !saveInProgress else { return }
     if dirty || currentURL == nil { guard saveCurrent(preservingExistingFile: true) else { return } }
     guard let url = currentURL else { return }
@@ -1941,7 +1958,8 @@ private struct DayPlanDateBar: View {
         .buttonStyle(ModernSwiftButtonStyle(role: .row, accent: accent))
         .accessibilityLabel("Выбрать дату")
         .accessibilityValue(DayPlanCalendar.label(date, template: "EEEE d MMMM yyyy"))
-        .popover(isPresented: $choosing, arrowEdge: .bottom) { monthGrid }
+        .background(choosing ? accent.opacity(0.14) : .clear, in: RoundedRectangle(cornerRadius:7))
+        .background(ModernSwiftPopupAnchor(presented:$choosing,content:monthGrid))
         Divider().frame(height: 15)
         arrow("chevron.right", "Следующий день") { step(1) }
           .keyboardShortcut(.rightArrow, modifiers: [.command, .option])

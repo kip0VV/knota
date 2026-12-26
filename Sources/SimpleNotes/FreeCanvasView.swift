@@ -53,9 +53,9 @@ final class FreeCanvasView: NSView {
   private let lockAction = CanvasToolButton(frame: .zero)
   private weak var widthPreview: CanvasWidthPreview?
   private weak var lockPane: NSView?
-  private var shapePopover: NSPopover?
-  private var palette: NSPopover?
-  private var tablePopover: NSPopover?
+  private var shapePopover: ModernContentPopup?
+  private var palette: ModernContentPopup?
+  private var tablePopover: ModernContentPopup?
   private weak var tableRows: NSTextField?
   private weak var tableColumns: NSTextField?
   private var tableEditID: UUID?
@@ -932,10 +932,9 @@ struct CanvasPopoverStyle {
       : NSColor(srgbRed: 0.98, green: 0.98, blue: 0.985, alpha: 1)
   }
 
-  func makePanel(width: CGFloat, height: CGFloat) -> (NSPopover, NSView) {
+  func makePanel(width: CGFloat, height: CGFloat) -> (ModernContentPopup, NSView) {
     let appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-    let panel = NSPopover()
-    panel.behavior = .transient
+    let panel = ModernContentPopup()
     panel.appearance = appearance
     let backing = NSView(frame: CGRect(x: 0, y: 0, width: width, height: height))
     backing.appearance = appearance
@@ -995,8 +994,8 @@ private final class CanvasToolButton: NSButton {
   override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true }
   override func draw(_ dirtyRect: NSRect) {
     let look = ModernControlColors(self)
-    let hover = hovering && window?.isKeyWindow == true && NSApp.isActive
-    let background = picked ? selectedFill : isEnabled && isHighlighted ? look.pressed : isEnabled && hover ? look.hover : .clear
+    let hover = hovering && window?.isKeyWindow == true && NSApp.isActive && (window.map { visibleRect.contains(convert($0.mouseLocationOutsideOfEventStream, from:nil)) } ?? false)
+    let background = picked ? selectedFill : ModernDropdown.isPresenting(anchoredAt:self) ? look.accent.withAlphaComponent(0.14) : isEnabled && isHighlighted && hover ? look.pressed : isEnabled && hover ? look.hover : .clear
     if background.alphaComponent > 0 {
       (ModernPalette.reduceTransparency ? ModernPalette.opaqueTint(background, over: look.surface) : background).setFill()
       let width = min(max(0, bounds.width - 4), max(28, title.isEmpty ? 28 : bounds.width - 4))

@@ -285,8 +285,11 @@ if CommandLine.arguments.contains("--v4-home") || CommandLine.arguments.contains
     let star = NSMenuItem(); star.representedObject = ["path": app.relativePath(first)]
     app.contextFavorite(star)
     var link = URLComponents(); link.scheme = "simplenotes"; link.host = "favorite"
+    let owner = UUID()
+    try WidgetBoardBridge.configurePrivacy(profileID: owner, library: fixture, enabled: false)
     link.queryItems = [URLQueryItem(name: "id", value: app.relativePath(first)),
-      URLQueryItem(name: "library", value: WidgetBoardBridge.libraryKey(fixture))]
+      URLQueryItem(name: "library", value: WidgetBoardBridge.libraryKey(fixture)),
+      URLQueryItem(name: "owner", value: owner.uuidString)]
     app.openCalendarNoteURL(link.url!); waitHome()
     checkHome(homeControl("nativeHomeView") == nil && app.currentURL == first, "Scoped direct deep link bypasses Home")
     // Real native link insertion, with a unique untouched target and an
@@ -960,14 +963,18 @@ func openDropdownBodies() -> [NSView] {
 }
 ModernDropdown.present(menu: actionsMenu, anchor: actionAnchor, skipFirst: true)
 spin()
-check(openDropdownBodies().count == 1 && !actionAnchor.hasTransientHighlight,
-  "Command icon is not painted as selected while its menu is open")
+let openDots = anchorPixels()
+check(openDropdownBodies().count == 1 && actionAnchor.isAccessibilityExpanded() &&
+      ModernDropdown.isPresenting(anchoredAt: actionAnchor) && !actionAnchor.hasTransientHighlight &&
+      idleDots != nil && openDots != nil && openDots != idleDots,
+  "Only the actual open command trigger shows a distinct expanded appearance")
 actionAnchor.state = .on
 actionAnchor.highlight(true)
-check(idleDots != nil && anchorPixels() == idleDots, "Three-dot drawing is identical even with stale native selected and highlighted state")
+check(!actionAnchor.hasPersistentSelection && anchorPixels() == openDots,
+  "Stale native selected and highlighted states do not alter the genuine open appearance")
 ModernDropdown.dismiss(anchoredAt: actionAnchor)
 spin()
-check(openDropdownBodies().isEmpty && !actionAnchor.isHighlighted && anchorPixels() == idleDots,
+check(openDropdownBodies().isEmpty && !actionAnchor.isAccessibilityExpanded() && !actionAnchor.isHighlighted && anchorPixels() == idleDots,
   "Dismissal restores identical idle pixels")
 actionAnchor.removeFromSuperview()
 final class DropdownProbeTarget: NSObject {

@@ -167,6 +167,7 @@ extension NotesApp {
   }
 
   func openQuickNote() {
+    guard allowProfileContent() else { pendingQuickNote = true; return }
     leaveReadingFocus()
     guard startupComplete, window != nil else {
       pendingQuickNote = true
