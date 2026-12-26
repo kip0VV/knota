@@ -323,31 +323,83 @@ if !baseline {
   if let p=locate("Профиль",["libraryProfile"]){present(p);if let popup=dropdownRows().first?.window{captureSheet(popup,"08-profile-menu");closeMenu()}else{check(false,"Profile menu popup shown")}}
   else{check(false,"Persistent real profile control identity found")}
 }
+#if PROFILE_VISUALS
+// Before opening ordinary embedded Settings, preserve a real bottom map
+// and its viewport/selection plus the exact live reading/editor state.
+ws.setSidebarVisible(true);spin()
+let libraryHeaderIDs=["libraryScopePicker","libraryNewNote","libraryListActions","libraryGlobalSearch"]
+let libraryHeader=libraryHeaderIDs.compactMap{button($0,w)}
+check(libraryHeader.count==4 && find("librarySearchField",w)==nil,
+      "New library header exposes four actual actions with no permanent search box")
+if libraryHeader.count==4 {
+  let frames=libraryHeader.map{rect($0,w)}
+  check(frames.allSatisfy{abs($0.midY-frames[0].midY)<1} &&
+    zip(frames,frames.dropFirst()).allSatisfy{left,right in left.maxX<=right.minX+1},
+    "All four library actions have one baseline and non-overlapping hit targets")
+}
+require(click("noteBottomMapToggle",w),"Open real bottom map before navigating to Settings")
+require(wait("Bottom map visible before Settings"){ws.isBottomMapVisible},"Preserve live map")
+let settingsMapCanvas=find("bottomConnectionsMapCanvas",w) as! ConnectionsMapCanvas
+let settingsMapController=ws.bottomMapView, settingsMapID=ws.bottomMapView?.currentMapID
+settingsMapCanvas.selectCard(rCard);spin()
+let settingsMapCamera=settingsMapCanvas.viewport,settingsMapSelection=settingsMapCanvas.selectedCard
+let settingsMapHeight=ws.bottomMapFrame.height
+let settingsText=app.editor.string,settingsSelection=app.editor.selectedRange(),settingsURL=app.currentURL
+let settingsReadTop=geom(preview)?.last
+require(click("libraryProfile",w),"Settings through the actual profile menu")
+require(choose("Настройки…"),"Actual profile Settings action")
+let settingsController=app.settingsController!
+let sw=settingsController.presentingWindow!,settingsRoot=settingsController.workspaceSettingsView
+let tabs=settingsController.workspaceTabs!
+check(ws.isSettingsVisible && sw===w && settingsRoot.window===w && settingsController.window?.isVisible != true &&
+  find("noteDocumentTitle",w)==nil && find("libraryScopePicker",w)==nil,
+  "Ordinary Settings occupies the original main window, covers both workspace panels and creates no separate window")
+check(tabs.tabViewItems.map(\.label)==["Основные","Редактор","Планирование","Виджеты","Горячие клавиши","Экспорт PDF"],
+      "Actual settings left navigation has no separate Panels item")
+require(click("settings.section.Общие",w),"General settings navigation")
+let general=descendants(tabs.selectedTabViewItem!.view!)
+check(general.contains{$0.identifier?.rawValue=="settings.workspaceSection"} &&
+  ["sidebar","editor","folders","info","today","board","reminders","fullTools","lock"].allSatisfy{ id in
+    general.contains{($0 as? NSSwitch)?.identifier?.rawValue==id}
+  },"Former Panels settings really remain in General")
+captureSheet(sw,"09-appearance-settings")
+// Real settings picker, fresh persisted profile and actual editor that will
+// be returned to by Back. The two elements now live in the same main window.
+if let control=find("settings.profileAccent",sw) as? ModernPopUpButton,
+   let selectedPreview=button("settings.appearance.2",sw) {
+  control.performClick(nil);spin()
+  if choose("Синий"){
+    let disk=try LocalProfileStore(directory:profileStore.directory).load()
+    let activeAccent=MainActor.assumeIsolated{app.profileAccentChoice}
+    check(disk?.id==seededProfile.id && disk?.accent=="blue" && activeAccent=="blue","Real accent menu persists to this profile's registry")
+    let expected=ModernPalette.rgbHex(ModernPalette.accent(inDark:true))
+    let marker=selectedPreview.layer?.borderColor.flatMap{NSColor(cgColor:$0)}.flatMap{ModernPalette.rgbHex($0)}
+    check(expected != nil && marker==expected && ModernPalette.rgbHex(app.editor.insertionPointColor)==expected,"Existing settings preview and retained live editor both adopt the saved color")
+    captureSheet(sw,"09b-selected-profile-accent")
+  }
+  control.performClick(nil);spin()
+  require(choose("По умолчанию"),"Restore the synthetic profile accent via the actual picker")
+  check(try LocalProfileStore(directory:profileStore.directory).load()?.accent=="default","Fresh registry reader sees the restored default")
+}else{check(false,"The real appearance setting is reachable in embedded General")}
+require(click("settings.returnToApp",w),"Actual embedded settings Back")
+require(wait("Back reveals the exact source and its live map"){!ws.isSettingsVisible && ws.isBottomMapVisible && find("noteDocumentTitle",w) != nil},"Back restores document layout")
+check(app.currentURL==settingsURL && app.editor.string==settingsText && app.editor.selectedRange()==settingsSelection &&
+  app.mode.selectedSegment==1 && app.preview===preview,"Back preserves original live document, editor bytes, selection and reading mode")
+check(ws.bottomMapView===settingsMapController && ws.bottomMapView?.currentMapID==settingsMapID &&
+  find("bottomConnectionsMapCanvas",w)===settingsMapCanvas &&
+  settingsMapCanvas.viewport==settingsMapCamera && settingsMapCanvas.selectedCard==settingsMapSelection &&
+  abs(ws.bottomMapFrame.height-settingsMapHeight)<2,"Settings round trip preserves actual map, camera, selected card and panel height")
+check(wait("Back preserves the actual reading anchor"){settingsReadTop.map{abs((geom(preview)?.last ?? .infinity)-$0)<6} ?? false},
+      "Returning from embedded Settings does not jump reading")
+windowCapture("17-after-settings-back")
+require(click("noteBottomMapToggle",w),"Close actual map for independent-document and lock checks")
+#else
+// The archived historical baseline still used a standalone Settings window.
 app.showSettings();spin(0.35)
 if let sw=app.settingsController?.window {
-  captureSheet(sw,"09-appearance-settings")
-  #if PROFILE_VISUALS
-  // Real settings action + fresh disk reader; the in-memory palette alone is
-  // not proof of persistence or a second window actually receiving the update.
-  if let control=find("settings.profileAccent",sw) as? ModernPopUpButton,
-     let selectedPreview=button("settings.appearance.2",sw) {
-    control.performClick(nil); spin()
-    if choose("Синий") {
-      let disk=try LocalProfileStore(directory:profileStore.directory).load()
-      let activeAccent=MainActor.assumeIsolated { app.profileAccentChoice }
-      check(disk?.id==seededProfile.id && disk?.accent=="blue" && activeAccent=="blue","Real accent menu persists to this profile's registry")
-      let expected=ModernPalette.rgbHex(ModernPalette.accent(inDark:true))
-      let marker=selectedPreview.layer?.borderColor.flatMap{NSColor(cgColor:$0)}.flatMap{ModernPalette.rgbHex($0)}
-      check(expected != nil && marker==expected && ModernPalette.rgbHex(app.editor.insertionPointColor)==expected,"Existing settings preview and main editor both adopt the saved color")
-      captureSheet(sw,"09b-selected-profile-accent")
-    }
-    control.performClick(nil); spin()
-    require(choose("По умолчанию"),"Restore the synthetic profile accent via the actual picker")
-    check(try LocalProfileStore(directory:profileStore.directory).load()?.accent=="default","Restart reader sees the restored default")
-  } else { check(false,"The real appearance setting is reachable in the normal settings window") }
-  #endif
-  sw.orderOut(nil)
+  captureSheet(sw,"09-appearance-settings");sw.orderOut(nil)
 }
+#endif
 #if PROFILE_VISUALS
 if let title=button("noteDocumentTitle",w) {
   let prior=Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
@@ -392,13 +444,13 @@ if let sec=app.profileSecurity {
   require(wait("Enrolled fixture controller via injected local authenticator",timeout:6){done},"No system biometric calls")
   let (enabled,locked)=MainActor.assumeIsolated { (sec.isEnabled,sec.isLocked) }
   check(enabled && !locked,"Enrollment did not lock current window prematurely")
-  app.showSettings();spin()
   check(ws.openIndependentEditor(),"Detached source still opens after profile enrollment")
   let detachedDuringLock = ws.independentEditorWindow
   w.makeKeyAndOrderFront(nil);spin()
   if let trigger=button("libraryProfile",w){present(trigger);if choose("Заблокировать профиль"){spin()}}else{check(false,"profile menu lock command")}
   if let lock=app.profileLockWindow,lock.isVisible,let unlock=app.profileLockButton {
-    check(app.profileAccessBlocked && !w.isVisible && app.settingsController?.window?.isVisible != true,"Main and settings windows hidden before unlock")
+    check(app.profileAccessBlocked && !w.isVisible && app.settingsController?.window?.isVisible != true,
+          "Main window and any fallback settings window hidden before unlock")
     check(!app.externalUpdatesEnabled,
           "Locked profile stops external watchers")
     check(detachedDuringLock != nil && detachedDuringLock?.isVisible==false && detachedDuringLock?.contentView?.isHidden==true,
@@ -417,6 +469,24 @@ if let sec=app.profileSecurity {
     check(app.externalUpdatesEnabled,"Unlock resumes external file watcher")
     check(detachedDuringLock?.isVisible==true && detachedDuringLock?.contentView?.isHidden==false,
           "Successful unlock restores the actual detached note")
+    // Also cover the new settings surface when a separate note is already
+    // open. Direct action below invokes the same production lock path;
+    // the real profile-menu command has been tested above.
+    app.showSettings();spin()
+    check(ws.isSettingsVisible && app.settingsController?.presentingWindow===w && detachedDuringLock?.isVisible==true &&
+      ws.independentEditorWindow===detachedDuringLock,"Normal embedded settings and existing separate document coexist")
+    MainActor.assumeIsolated{app.lockLocalProfile()}
+    if let settingsLock=app.profileLockWindow,let settingsUnlock=app.profileLockButton {
+      check(app.profileAccessBlocked && settingsLock.isVisible && !w.isVisible &&
+        detachedDuringLock?.isVisible==false && app.settingsController!.workspaceSettingsView.isHiddenOrHasHiddenAncestor,
+        "Lock hides both embedded Settings and the actual separate document")
+      present(settingsUnlock)
+      require(wait("Unlock preserves embedded Settings and separate document"){!app.profileAccessBlocked && ws.isSettingsVisible &&
+        w.isVisible && detachedDuringLock?.isVisible==true},"Restore both presentations")
+      require(click("settings.returnToApp",w),"Back from restored Settings")
+      check(!ws.isSettingsVisible && ws.independentEditorWindow===detachedDuringLock && app.currentURL==road,
+            "Back after lock keeps the same detached editor and exact note")
+    }else{check(false,"Locking embedded Settings exposes real lock window")}
     ws.returnIndependentEditor();spin()
   } else{check(false,"Native lock window available")}
 } else{check(false,"Fixture profile security controller configured")}

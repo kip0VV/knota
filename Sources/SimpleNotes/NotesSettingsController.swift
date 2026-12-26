@@ -48,7 +48,43 @@ final class CanvasSideButtonRecorder: NSView {
 }
 
 final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTabViewDelegate {
+  /// One settings hierarchy, hosted by the application's main workspace.
+  /// A window is allocated only for callers with no usable main host.
+  let workspaceSettingsView = NSView(frame: NSRect(x:0,y:0,width:900,height:650))
+  var onReturn: (() -> Void)?
+  var presentingWindow: NSWindow? { workspaceSettingsView.window ?? window }
   private let navigation = NSStackView()
+  private weak var workspaceSection: NSTextField?
+  @objc private func returnToApp() { close() }
+  override func close() {
+    if let onReturn { onReturn() }
+    else { super.close() }
+  }
+  override func showWindow(_ sender: Any?) {
+    if onReturn != nil {
+      presentingWindow?.makeKeyAndOrderFront(nil)
+      return
+    }
+    // The usual route is NotesApp's in-window host. This fallback is for
+    // an absent main workspace, never a competing second settings window.
+    if window == nil {
+      let size=NSSize(width:900,height:650)
+      let fallback=NSWindow(contentRect:NSRect(origin:.zero,size:size),
+        styleMask:[.titled,.closable,.resizable],backing:.buffered,defer:false)
+      fallback.minSize=NSSize(width:640,height:430)
+      fallback.title="Настройки knota";fallback.isReleasedWhenClosed=false
+      fallback.delegate=self;fallback.backgroundColor=ModernPalette.surface
+      window=fallback
+      fallback.center()
+    }
+    if let fallback=window,workspaceSettingsView.window !== fallback {
+      workspaceSettingsView.removeFromSuperview()
+      workspaceSettingsView.frame=fallback.contentLayoutRect
+      workspaceSettingsView.autoresizingMask=[.width,.height]
+      fallback.contentView=workspaceSettingsView
+    }
+    super.showWindow(sender)
+  }
   @objc private func chooseSection(_ sender: NSButton) {
     workspaceTabs?.selectTabViewItem(at: sender.tag)
   }
@@ -79,9 +115,30 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     // NSColorPanel has no OK/Cancel. If no new color was sent, restore the actual stored choice.
     refreshAccent()
   }
+  private func revealSetting(_ view:NSView) {
+    workspaceSettingsView.layoutSubtreeIfNeeded()
+    guard let scroll=view.enclosingScrollView,let document=scroll.documentView else{return}
+    let frame=view.convert(view.bounds,to:document)
+    let top=max(0,min(frame.minY-ModernSpacing.xl,document.bounds.height-scroll.contentView.bounds.height))
+    scroll.contentView.scroll(to:NSPoint(x:0,y:top))
+    scroll.reflectScrolledClipView(scroll.contentView)
+  }
   func showAppearance() {
     workspaceTabs?.selectTabViewItem(withIdentifier: "Общие")
-    window?.makeFirstResponder(accentChoice)
+    revealSetting(accentChoice)
+    presentingWindow?.makeFirstResponder(accentChoice)
+  }
+  func showWorkspaceSettings() {
+    workspaceTabs?.selectTabViewItem(withIdentifier: "Общие")
+    if let workspaceSection { revealSetting(workspaceSection) }
+  }
+  func focusWorkspaceSettings() {
+    let selected=workspaceTabs?.selectedTabViewItem?.label
+    if let button=navigation.arrangedSubviews.compactMap({$0 as? NSButton}).first(where:{$0.title==selected}),
+       presentingWindow?.makeFirstResponder(button)==true { return }
+    if let back=workspaceSettingsView.subviews.first(where:{$0.identifier?.rawValue=="settings.returnToApp"}) {
+      presentingWindow?.makeFirstResponder(back)
+    }
   }
   private func refreshAccent() {
     let value = ModernPalette.profileAccentChoice
@@ -211,28 +268,24 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
 
   init(app: NotesApp) {
     self.app = app
-    let initialSize = NSSize(width: 900, height: 650)
-    let window = NSWindow(
-      contentRect: NSRect(origin: .zero, size: initialSize),
-      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-    window.minSize = NSSize(width: 820, height: 560)
-    window.title = "Настройки knota"
-    window.isReleasedWhenClosed = false
-    super.init(window: window)
-    window.delegate = self
-    window.center()
+    super.init(window: nil)
     let tabs = NSTabView()
     workspaceTabs = tabs
     tabs.translatesAutoresizingMaskIntoConstraints = false
-    // Keep the window's original content view and its sized native frame.
-    let contentView = window.contentView!
-    let minimumContent = window.contentRect(forFrameRect: NSRect(origin: .zero, size: window.minSize)).size
-    window.contentMinSize = minimumContent
-    contentView.wantsLayer = true
-    contentView.layer?.backgroundColor = ModernPalette.surface.cgColor
-    window.backgroundColor = ModernPalette.surface
+    let contentView=workspaceSettingsView
+    contentView.identifier=NSUserInterfaceItemIdentifier("workspaceSettingsRoot")
+    contentView.wantsLayer=true
+    contentView.layer?.backgroundColor=ModernPalette.surface.cgColor
     tabs.tabViewType = .noTabsNoBorder
     tabs.delegate = self
+    let back=ModernButton(title:"Вернуться в приложение",target:self,action:#selector(returnToApp))
+    back.configureCompactCommand()
+    back.image=NSImage(systemSymbolName:"arrow.left",accessibilityDescription:nil)
+    back.identifier=NSUserInterfaceItemIdentifier("settings.returnToApp")
+    back.setAccessibilityIdentifier("settings.returnToApp")
+    back.setAccessibilityLabel("Вернуться в приложение")
+    back.translatesAutoresizingMaskIntoConstraints=false
+    contentView.addSubview(back)
     navigation.orientation = .vertical
     navigation.spacing = ModernSpacing.rowGap
     navigation.translatesAutoresizingMaskIntoConstraints = false
@@ -245,17 +298,18 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     divider.translatesAutoresizingMaskIntoConstraints = false
     contentView.addSubview(divider)
     NSLayoutConstraint.activate([
-      contentView.heightAnchor.constraint(greaterThanOrEqualToConstant: minimumContent.height),
-      navigation.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 12),
-      navigation.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 20),
+      back.leadingAnchor.constraint(equalTo:contentView.leadingAnchor,constant:ModernSpacing.md),
+      back.topAnchor.constraint(equalTo:contentView.topAnchor,constant:ModernSpacing.md),
+      navigation.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: ModernSpacing.md),
+      navigation.topAnchor.constraint(equalTo:back.bottomAnchor,constant:ModernSpacing.lg),
       navigation.widthAnchor.constraint(equalToConstant: 176),
-      divider.leadingAnchor.constraint(equalTo: navigation.trailingAnchor, constant: 12),
+      divider.leadingAnchor.constraint(equalTo: navigation.trailingAnchor, constant: ModernSpacing.md),
       divider.widthAnchor.constraint(equalToConstant: 1),
-      divider.topAnchor.constraint(equalTo: contentView.topAnchor),
+      divider.topAnchor.constraint(equalTo: navigation.topAnchor),
       divider.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
       tabs.leadingAnchor.constraint(equalTo: divider.trailingAnchor),
       tabs.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-      tabs.topAnchor.constraint(equalTo: contentView.topAnchor),
+      tabs.topAnchor.constraint(equalTo: back.bottomAnchor,constant:ModernSpacing.md),
       tabs.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
     ])
     func tab(_ title: String, identifier: String? = nil) -> NSStackView {
@@ -288,7 +342,7 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
       section.alignment = .left
       let symbols = ["Основные": "gearshape", "Редактор": "text.alignleft", "Планирование": "calendar",
                      "Виджеты": "square.grid.2x2", "Экспорт PDF": "doc",
-                     "Горячие клавиши": "keyboard", "Панели": "macwindow"]
+                     "Горячие клавиши": "keyboard"]
       section.image = NSImage(systemSymbolName: symbols[title] ?? "gearshape", accessibilityDescription: nil)
       section.imagePosition = .imageLeading
       section.setAccessibilityLabel(title)
@@ -297,12 +351,10 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
       section.widthAnchor.constraint(equalTo: navigation.widthAnchor).isActive = true
       section.heightAnchor.constraint(equalToConstant: 34).isActive = true
       tabs.addTabViewItem(item)
-      if title != "Панели" {
-        let heading = NSTextField(labelWithString: title)
-        heading.font = .systemFont(ofSize: 20, weight: .semibold)
-        stack.addArrangedSubview(heading)
-        stack.setCustomSpacing(16, after: heading)
-      }
+      let heading = NSTextField(labelWithString: title)
+      heading.font = .systemFont(ofSize: 20, weight: .semibold)
+      stack.addArrangedSubview(heading)
+      stack.setCustomSpacing(ModernSpacing.lg, after: heading)
       return stack
     }
     // Keep existing identifiers used by native menu actions and integration tests.
@@ -320,10 +372,9 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     }
     section("Оформление", in: stack)
     func row(in page: NSStackView, _ views: NSView...) {
-      let controls = NSStackView(views: views)
-      controls.spacing = 12
-      controls.alignment = .centerY
+      let controls = SettingsActionRow(controls:views)
       page.addArrangedSubview(controls)
+      controls.widthAnchor.constraint(equalTo:page.widthAnchor).isActive=true
     }
     func button(_ title: String, _ action: Selector) -> NSButton {
       ModernButton(title: title, target: self, action: action)
@@ -387,6 +438,14 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
       button("Выбрать папку…", #selector(changeFolder)),
       button("Открыть в Finder", #selector(openFolder)),
       button("Папка выбранной темы", #selector(openTopic)))
+    if let workspace=app.floatingWorkspace {
+      section("Рабочее пространство",in:stack)
+      workspaceSection=stack.arrangedSubviews.last as? NSTextField
+      workspaceSection?.identifier=NSUserInterfaceItemIdentifier("settings.workspaceSection")
+      let controls=workspace.makeSettings()
+      stack.addArrangedSubview(controls)
+      controls.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive=true
+    }
     for control in [dates, notifications] {
       control.target = self
       control.action = #selector(toggle(_:))
@@ -501,12 +560,7 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     }
     let reset = button("Вернуть стандартные сочетания приложения", #selector(resetActionShortcuts))
     keyboard.addArrangedSubview(reset)
-    if let workspace = app.floatingWorkspace {
-      let panels = tab("Панели")
-      let controls = workspace.makeSettings()
-      panels.addArrangedSubview(controls)
-      controls.widthAnchor.constraint(equalTo: panels.widthAnchor).isActive = true
-    }
+
     let canvas = editorPage
     section("Доска", in: canvas)
     canvasBackground.addItems(withTitles: ["Как в приложении", "Светлый", "Тёмный", "Свой цвет"])
@@ -572,10 +626,7 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     refreshCanvasShortcuts()
     tabView(tabs, didSelect: tabs.selectedTabViewItem)
     refreshWidgetSettings()
-    // Scroll views have no intrinsic height; restore the initial intended size
-    // after the full tab hierarchy is installed, without resetting on reopen.
-    window.setContentSize(initialSize)
-    window.center()
+
   }
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -632,10 +683,11 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
       button.layer?.borderWidth = selected ? 2 : 1
     }
     if let tabs = workspaceTabs { tabView(tabs, didSelect: tabs.selectedTabViewItem) }
+    // The mounted root is opaque; don't recolor the underlying main host.
     window?.backgroundColor = ModernPalette.surface
-    window?.contentView?.layer?.backgroundColor = ModernPalette.surface.cgColor
+    workspaceSettingsView.layer?.backgroundColor = ModernPalette.surface.cgColor
     workspaceTabs?.layer?.backgroundColor = ModernPalette.canvas.cgColor
-    window?.contentView?.needsDisplay = true
+    workspaceSettingsView.needsDisplay = true
   }
 
   func refresh() {
@@ -976,6 +1028,36 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
   @objc func openTopic() { app.openFolder() }
 }
 
+/// Keep actions adjacent on wide pages; stack the same live controls when
+/// the main window is narrow rather than clipping labels or forcing it wider.
+private final class SettingsActionRow: NSStackView {
+  private let spacer=NSView()
+  init(controls:[NSView]) {
+    super.init(frame:.zero)
+    orientation = .horizontal;alignment = .centerY;spacing = ModernSpacing.md
+    for control in controls {
+      control.setContentHuggingPriority(.defaultHigh,for:.horizontal)
+      addArrangedSubview(control)
+    }
+    spacer.setContentHuggingPriority(.init(1),for:.horizontal)
+    addArrangedSubview(spacer)
+  }
+  required init?(coder:NSCoder){nil}
+  override func layout() {
+    if bounds.width>0 {
+      let controls=arrangedSubviews.filter{$0 !== spacer && !$0.isHidden}
+      let widths=controls.map{max(0,$0.intrinsicContentSize.width)}
+      let required=widths.reduce(0,+)+CGFloat(max(0,widths.count-1))*ModernSpacing.md
+      let narrow=required>bounds.width
+      let desired:NSUserInterfaceLayoutOrientation=narrow ? .vertical : .horizontal
+      if orientation != desired {
+        orientation=desired;alignment=narrow ? .leading : .centerY
+        spacer.isHidden=narrow
+      }
+    }
+    super.layout()
+  }
+}
 private final class SettingsDocumentView: NSView {
   override var isFlipped: Bool { true }
 }

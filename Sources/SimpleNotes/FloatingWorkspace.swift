@@ -1337,12 +1337,121 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   private var titlebarNavigation: NSView?
   private var quickLibrarySearch: WorkspaceQuickLibrarySearch?
   private let documentTitleButton = ModernButton()
+  private var mountedSettings: NotesSettingsController?
+  var isSettingsVisible: Bool { mountedSettings != nil }
+  private struct SettingsReturnState {
+    let root: URL
+    let document: URL?
+    let text: String
+    let mode: Int
+    let window: NSWindow
+    let responder: NSResponder?
+    let fieldSelection: NSRange?
+    let editorSelection: [NSValue]
+    let editorAnchor: NotesApp.EditorScrollAnchor?
+    let editorOrigin: NSPoint?
+    let workspaceFrame: NSRect
+    let accessories: [(NSView, Bool)]
+  }
+  private var settingsReturnState: SettingsReturnState?
+
+  /// Present the one settings hierarchy as a sibling of the existing live
+  /// workspace, not a document navigation or a detached duplicate editor.
+  @discardableResult func showSettings(_ controller: NotesSettingsController) -> Bool {
+    guard app.allowProfileContent(), !app.quickMode, let window = app.window,
+      let presentation = window.contentView, host.superview === presentation,
+      window.attachedSheet == nil else { return false }
+    if mountedSettings === controller {
+      app.showWindow(); controller.focusWorkspaceSettings(); return true
+    }
+    guard mountedSettings == nil, controller.presentingWindow?.attachedSheet == nil else { return false }
+    if let detached = independentEditorWindow, detached.attachedSheet != nil { return false }
+    let source = independentEditorWindow?.isKeyWindow == true ? independentEditorWindow! : window
+    let responder = source.firstResponder
+    // Field editors belong to the window and can be reassigned to an input
+    // inside Settings. Capture their real control plus its text selection.
+    let fieldEditor = (responder as? NSTextView).flatMap { $0.isFieldEditor ? $0 : nil }
+    let priorResponder = (fieldEditor?.delegate as? NSResponder) ?? responder
+    let nativeEditorVisible = source === window && app.mode.selectedSegment == 0 && !app.editorScroll.isHiddenOrHasHiddenAncestor
+    settingsReturnState = SettingsReturnState(root: app.root, document: app.currentURL, text: app.editor.string,
+      mode: app.mode.selectedSegment, window: source, responder: priorResponder,
+      fieldSelection: fieldEditor?.selectedRange(), editorSelection: app.editor.selectedRanges,
+      editorAnchor: nativeEditorVisible ? app.captureEditorScrollAnchor() : nil,
+      editorOrigin: nativeEditorVisible ? app.editorScroll.contentView.bounds.origin : nil,
+      workspaceFrame: host.frame, accessories: window.titlebarAccessoryViewControllers.map { ($0.view, $0.view.isHidden) })
+    app.cancelSidebarHover(); ModernDropdown.dismissAll()
+    cancelPanelTransition(); clearDockPreview(); cancelJoin()
+    if let fallback = controller.workspaceSettingsView.window, fallback !== window {
+      fallback.orderOut(nil)
+      if fallback.contentView === controller.workspaceSettingsView { fallback.contentView = NSView() }
+    }
+    let page = controller.workspaceSettingsView
+    page.removeFromSuperview()
+    page.frame = presentation.bounds; page.autoresizingMask = [.width, .height]
+    page.translatesAutoresizingMaskIntoConstraints = true
+    mountedSettings = controller
+    controller.onReturn = { [weak self] in self?.returnFromSettings() }
+    // Preserve each child view's own state and drawing surface. Only the
+    // containing workspace disappears from hit-testing, focus and AX.
+    window.makeFirstResponder(nil)
+    host.autoresizingMask = []
+    host.isHidden = true
+    settingsReturnState?.accessories.forEach { $0.0.isHidden = true }
+    presentation.addSubview(page, positioned: .above, relativeTo: host)
+    page.isHidden = false
+    if window.isMiniaturized { window.deminiaturize(nil) }
+    window.recalculateKeyViewLoop()
+    windowTabs.refreshStrip()
+    app.showWindow(); controller.focusWorkspaceSettings()
+    return true
+  }
+
+  func returnFromSettings(restoreFocus: Bool = true) {
+    guard let controller = mountedSettings, let state = settingsReturnState,
+      let window = app.window, window.attachedSheet == nil, app.allowProfileContent(),
+      let presentation = window.contentView else { return }
+    ModernDropdown.dismissAll()
+    controller.onReturn = nil
+    controller.workspaceSettingsView.removeFromSuperview()
+    mountedSettings = nil; settingsReturnState = nil
+    host.isHidden = false; host.autoresizingMask = [.width, .height]
+    let sizeChanged = state.workspaceFrame.size != presentation.bounds.size
+    host.frame = presentation.bounds
+    state.accessories.forEach { $0.0.isHidden = $0.1 }
+    // Layout actions explicitly taken in Settings have already updated the
+    // same work surface. A simple visit never recaptures/reloads its map or
+    // renders its Markdown; only an actual window resize needs reflow.
+    if sizeChanged { layout(); host.layoutSubtreeIfNeeded() }
+    window.recalculateKeyViewLoop()
+    windowTabs.refreshStrip()
+    guard restoreFocus else { return }
+    let target = state.window === independentEditorWindow && state.window.isVisible ? state.window : window
+    target.makeKeyAndOrderFront(nil)
+    let sameDocument = app.root == state.root && app.currentURL == state.document && app.editor.string == state.text
+      && app.mode.selectedSegment == state.mode
+    if let view = state.responder as? NSView, view.window === target, !view.isHiddenOrHasHiddenAncestor {
+      target.makeFirstResponder(view)
+      if let range = state.fieldSelection, let field = view as? NSControl,
+        let editor = field.currentEditor() as? NSTextView,
+        NSMaxRange(range) <= (editor.string as NSString).length { editor.setSelectedRange(range) }
+    }
+    if sameDocument, let origin = state.editorOrigin, !app.editorScroll.isHiddenOrHasHiddenAncestor {
+      app.editor.selectedRanges = state.editorSelection
+      if let anchor = state.editorAnchor { app.restoreEditorScrollAnchor(anchor) }
+      else {
+        let clip = app.editorScroll.contentView
+        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: origin, size: clip.bounds.size)).origin)
+        app.editorScroll.reflectScrolledClipView(clip)
+      }
+    }
+  }
+
   func refreshLocalProfileFooter() { standardNavigation?.refreshProfileFooter() }
-  func openQuickLibrarySearch() {
+  func openQuickLibrarySearch(initialQuery: String = "") {
     let host = independentEditorWindow?.isKeyWindow == true ? independentEditorWindow : app.window
-    guard app.allowProfileContent(), let host, host.attachedSheet == nil,
+    guard app.allowProfileContent(), !isSettingsVisible, let host, host.attachedSheet == nil,
       quickLibrarySearch == nil else { return }
-    let search = WorkspaceQuickLibrarySearch(app: app, host: host)
+    let search = WorkspaceQuickLibrarySearch(app: app, host: host, initialQuery: initialQuery)
     quickLibrarySearch = search
     search.present { [weak self] in self?.quickLibrarySearch = nil }
   }
@@ -1361,11 +1470,12 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     button.isHidden = !visible
   }
   private func setTitlebarGearVisible(_ visible: Bool) {
+    if isSettingsVisible { titlebarGear?.isHidden = true; return }
     setTitlebarButton(titlebarGear, visible: visible, width: 36)
   }
   private func setTitlebarLibraryVisible(_ visible: Bool) {
     guard let navigation = titlebarNavigation else { return }
-    let shown = !app.quickMode && !isHomeVisible
+    let shown = !app.quickMode && !isHomeVisible && !isSettingsVisible
     navigation.isHidden = !shown
     notesToggle?.isEnabled = !app.readingFocus.isActive
     // Utility sections can still go Home even though no library belongs there.
@@ -1419,6 +1529,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   private var framesBeforeQuick: [String: WorkspacePanelFrame]?
   private var keepInspectorHeightAfterQuick = false
   func beginQuickWorkspace() {
+    returnFromSettings(restoreFocus: false)
     returnIndependentEditor()
     leaveFullPlanning()
     if !standardLayout { framesBeforeQuick = frames }
@@ -1452,7 +1563,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     super.init()
   }
   static func install(app: NotesApp) -> FloatingWorkspace? {
-    guard let host = app.window?.contentView, let editor = app.editorScroll.superview else { return nil }
+    guard let host = app.workspaceContentView ?? app.window?.contentView, let editor = app.editorScroll.superview else { return nil }
     // Deactivate only the outer layout; the live editor's own constraints stay intact.
     let old = host.constraints.filter { constraint in
       [constraint.firstItem as? NSView, constraint.secondItem as? NSView].contains { $0 === editor || $0 === app.sidebarView }
@@ -2095,12 +2206,10 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   }
   @objc func openSettings() {
     app.showSettings()
-    app.settingsController?.workspaceTabs?.selectTabViewItem(withIdentifier: "Панели")
+    app.settingsController?.showWorkspaceSettings()
   }
   func makeSettings() -> NSView {
     let stack=NSStackView(); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing=ModernSpacing.sm
-    let heading=NSTextField(labelWithString:"Панели"); heading.font = .systemFont(ofSize:20,weight:.semibold)
-    stack.addArrangedSubview(heading)
     func group(_ name:String) {
       if let previous=stack.arrangedSubviews.last { stack.setCustomSpacing(ModernSpacing.lg,after:previous) }
       let title=NSTextField(labelWithString:name); title.font = .systemFont(ofSize:14,weight:.semibold); stack.addArrangedSubview(title)
@@ -2118,7 +2227,9 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
       // (and disabled after deleting the last layout).
       action.bind(.enabled,to:picker,withKeyPath:"enabled",options:nil)
     }
-    let layouts = NSStackView(views: [picker, save, open, remove]); layouts.spacing = ModernSpacing.sm
+    stack.addArrangedSubview(picker)
+    picker.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive=true
+    let layouts = NSStackView(views: [save, open, remove]); layouts.spacing = ModernSpacing.sm
     stack.addArrangedSubview(layouts)
     layouts.widthAnchor.constraint(lessThanOrEqualTo:stack.widthAnchor).isActive=true
     rebuildLayoutMenu()
@@ -2547,6 +2658,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
 
   @discardableResult
   func showStandardPlanning(_ section: NativePlanningWorkspace.Section, day: String? = nil) -> Bool {
+    returnFromSettings(restoreFocus: false)
     if section == .today || section == .board { return showFullPlanning(section, day: day) }
     if fullWorkspaceActive { return openAuxiliaryIndependently("reminders") }
     revealWorkAreaIfNeeded()
@@ -2630,6 +2742,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   /// model, no alteration of the saved notes/dock arrangement, and no note save.
   @discardableResult
   func showFullPlanning(_ section: NativePlanningWorkspace.Section, day: String? = nil) -> Bool {
+    returnFromSettings(restoreFocus: false)
     returnIndependentEditor()
     guard standardInstalled, section == .board || section == .today else { return false }
     revealWorkAreaIfNeeded()
@@ -2675,6 +2788,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     app.window.makeFirstResponder(nil)
   }
   @discardableResult func showFullGraph(_ controller: ConnectionsMapController) -> Bool {
+    returnFromSettings(restoreFocus: false)
     returnIndependentEditor()
     guard standardInstalled, app.window.attachedSheet == nil, controller.canMountInWorkspace else { return false }
     revealWorkAreaIfNeeded()
@@ -4097,7 +4211,8 @@ final class WorkspaceWindowTabs: NSObject {
   }
   func refreshStrip() {
     hideStrip()
-    guard let active, !app.quickMode, active.isVisible, !active.styleMask.contains(.fullScreen) else { return }
+    guard let active, !app.quickMode, app.floatingWorkspace?.isSettingsVisible != true,
+      active.isVisible, !active.styleMask.contains(.fullScreen) else { return }
     let height = CGFloat(members.count * 36 + 8)
     let content = NSView(frame: NSRect(x: 0, y: 0, width: 34, height: height))
     content.wantsLayer = true; content.layer?.cornerRadius = 12

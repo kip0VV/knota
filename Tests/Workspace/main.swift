@@ -814,7 +814,7 @@ check(ws.standardLayout, "A new library starts in the standard workspace")
 ws.setStandardLayout(false); spin()
 check(notes.editorScroll.superview === ws.main.body, "Original editor hosted intact")
 check(notes.sidebarView === ws.sidebar.body, "Original sidebar hosted intact")
-check(ws.main.superview === notes.window.contentView && ws.sidebar.superview === notes.window.contentView, "Both native panels in workspace")
+check(ws.main.superview === notes.workspaceContentView && ws.sidebar.superview === notes.workspaceContentView, "Both native panels in workspace")
 check(notes.topics.superview?.isHidden == true, "Folder selector omitted from calm regular editor")
 check(notes.editorScroll.frame.maxY >= notes.titleField.frame.minY - 24, "Title and body have a compact separator gap")
 check(notes.mode.isHidden && notes.workspaceFormattingBar?.isHidden == true, "Compact mode hides redundant persistent tools")
@@ -822,8 +822,9 @@ check(NSApp.mainMenu?.items.contains(where: { $0.submenu === ws.viewMenu }) == t
 check(ws.viewMenu.items.filter { $0.representedObject as? String != nil }.count >= ws.panelChoices.count, "Every panel has a menu action")
 let settings = NotesSettingsController(app: notes); notes.settingsController = settings; settings.refresh()
 let tabs = settings.workspaceTabs!.tabViewItems.compactMap { $0.identifier as? String }
-check(!tabs.contains("Боковое меню"), "Legacy sidebar settings removed")
-for tab in ["Общие", "Интеграции", "Экспорт PDF", "Горячие клавиши", "Панели"] { check(tabs.contains(tab), "Settings preserved: " + tab) }
+check(!tabs.contains("Боковое меню") && !tabs.contains("Панели"), "Legacy sidebar and standalone Panels tabs removed")
+check(tabs == ["Общие","Редактор","Планирование","Интеграции","Горячие клавиши","Экспорт PDF"],
+      "Every other settings category remains accessible in coherent order")
 check(settings.theme.numberOfItems == 3 && settings.pdfExport.target != nil && settings.calendarIntegration.superview != nil && settings.calendarIntegration.target != nil && settings.widgetEnabled.target != nil, "Calendar setting and widget setting remain accessible and wired")
 check(settings.actionLabels.count == notes.noteActions.count, "All configurable shortcuts preserved")
 let before = ws.frames["sidebar"]!
@@ -899,19 +900,19 @@ notes.leaveReadingFocus(); spin()
 check(notes.previewContainer.superview === ws.main.body && !ws.main.isHidden, "Full-window exit restores floating editor")
 ws.setVisible("info", true); spin()
 check(ws.isVisible("info") && ws.toolsTabs.numberOfTabViewItems == 1, "Inspectors open inside workspace")
-check(ws.toolsPanel.superview === notes.window.contentView && ws.toolsTabs.numberOfTabViewItems == 1, "One inspector contains both sections")
+check(ws.toolsPanel.superview === notes.workspaceContentView && ws.toolsTabs.numberOfTabViewItems == 1, "One inspector contains both sections")
 notes.window.makeKeyAndOrderFront(nil); notes.openNote(note); spin()
 check(ws.isVisible("info") && ws.toolsTabs.numberOfTabViewItems == 1, "Selecting a note keeps internal tools open")
 check(ws.info!.stack.arrangedSubviews.flatMap { $0.subviews }.contains { ($0 as? NSButton)?.title == "Как это работает" }, "Outline derived from actual note")
 check(ws.info!.stack.superview?.isFlipped == true, "Short outline content starts at top of scroll area")
 spin()
-check(notes.window.contentView?.subviews.last === ws.toolsPanel, "Internal tools stay above either sidebar layout")
+check(notes.workspaceContentView?.subviews.last === ws.toolsPanel, "Internal tools stay above either sidebar layout")
 ws.activatePanel(containing: notes.editor)
-check(notes.window.contentView?.subviews.last === ws.main, "Clicking editor raises it over library and tools")
+check(notes.workspaceContentView?.subviews.last === ws.main, "Clicking editor raises it over library and tools")
 ws.activatePanel(containing: notes.sidebarView)
-check(notes.window.contentView?.subviews.last === ws.sidebar, "Clicking library raises it over editor")
+check(notes.workspaceContentView?.subviews.last === ws.sidebar, "Clicking library raises it over editor")
 ws.activatePanel(containing: ws.toolsTabs)
-check(notes.window.contentView?.subviews.last === ws.toolsPanel, "Clicking tool content raises its panel")
+check(notes.workspaceContentView?.subviews.last === ws.toolsPanel, "Clicking tool content raises its panel")
 check(notes.sidebarView.subviews.contains { $0.identifier?.rawValue == "libraryListActions" } &&
       (ws.refreshWheel == nil || ws.refreshWheel!.isHidden), "Library actions replace the permanent refresh wheel in V2")
 let emptyPoint = NSPoint(x: ws.toolsPanel.bounds.midX, y: 30)
@@ -1110,9 +1111,39 @@ notes.titleField.stringValue = "Цвет рядом с курсором"
 notes.editor.string = "[Это слово уже оформлено]{text-purple}\n\nПоставь курсор внутрь оформленного слова. Панель появится внизу редактора и не сдвинет текст."
 notes.editor.setSelectedRange(NSRange(location: 5, length: 0)); ws.refreshControls(); spin()
 try snapshot(notes.window.contentView!, "Нативное приложение — цвет у курсора.png")
-settings.showWindow(nil); settings.workspaceTabs?.selectTabViewItem(withIdentifier: "Панели"); spin()
-try snapshot(settings.window!.contentView!, "Нативное приложение — настройки панелей.png")
-ws.info?.close(); settings.close()
+let settingsOpenFrame=notes.window.frame
+ws.openSettings(); spin()
+check(settings.presentingWindow === notes.window && settings.workspaceSettingsView.window === notes.window &&
+      settings.workspaceTabs?.selectedTabViewItem?.identifier as? String == "Общие" &&
+      notes.window.frame == settingsOpenFrame,"View → Panel settings goes directly to General in the same full main window")
+func settingsDescendants(_ view:NSView)->[NSView]{[view]+view.subviews.flatMap(settingsDescendants)}
+let allSettingsViews=settingsDescendants(settings.workspaceSettingsView)
+let workspaceTitle=allSettingsViews.first{$0.identifier?.rawValue=="settings.workspaceSection"} as? NSTextField
+check(workspaceTitle?.stringValue == "Рабочее пространство" && workspaceTitle?.enclosingScrollView != nil,
+      "Panel settings have a reachable group on the General page")
+if let workspaceTitle,let scroll=workspaceTitle.enclosingScrollView,let document=scroll.documentView {
+  check(scroll.documentVisibleRect.intersects(workspaceTitle.convert(workspaceTitle.bounds,to:document)),
+        "View-menu shortcut scrolls to the migrated panel group")
+}
+for (id,title) in ws.panelChoices+[("lock","Закрепить расположение панелей")] {
+  let toggle=allSettingsViews.first{$0.identifier?.rawValue==id} as? NSSwitch
+  check(toggle?.target === ws && toggle?.action != nil && toggle?.accessibilityLabel()==title,
+        "Existing workspace preference remains wired and accessible: "+id)
+}
+guard let layouts=allSettingsViews.compactMap({$0 as? ModernPopUpButton}).first(where:{$0.accessibilityLabel()=="Мои раскладки"}) else {
+  fatalError("Missing relocated named layout picker")
+}
+for title in ["Сохранить текущую…","Применить","Удалить","Сбросить расположение"] {
+  let command=allSettingsViews.compactMap{$0 as? NSButton}.first{$0.title==title}
+  check(command?.target === ws && command?.action != nil && (title != "Применить" && title != "Удалить" || command?.isEnabled == layouts.isEnabled),
+        "Existing layout command remains wired: "+title)
+}
+try snapshot(settings.workspaceSettingsView, "Нативное приложение — настройки панелей.png")
+guard let backFromSettings=allSettingsViews.first(where:{$0.identifier?.rawValue=="settings.returnToApp"}) as? NSButton else {fatalError("Settings return button missing")}
+backFromSettings.performClick(nil);spin()
+check(settings.workspaceSettingsView.window == nil && notes.window.isVisible && notes.window.frame==settingsOpenFrame,
+      "Actual Back action dismisses settings without closing or resizing the main window")
+ws.info?.close()
 
 // Standard workspace: use the same editor, library, and note data as above.
 let detachedFrames = ws.frames
@@ -1139,10 +1170,11 @@ func control(_ id: String, in view: NSView) -> NSView? {
   if view.identifier?.rawValue == id { return view }
   return view.subviews.lazy.compactMap { control(id, in: $0) }.first
 }
-check(control("librarySearchField", in: ws.sidebar) != nil &&
+check(control("librarySearchField", in: ws.sidebar) == nil &&
+      control("libraryGlobalSearch", in: ws.sidebar) != nil &&
       control("libraryNewNote", in: ws.sidebar) != nil && control("libraryScopePicker", in: ws.sidebar) != nil &&
       control("libraryFoldersMenu", in: ws.sidebar) == nil && control("libraryListActions", in: ws.sidebar) != nil,
-      "Unified library has one scope/folder menu, search, one plus and list actions")
+      "Compact library has global search icon instead of a fixed search field, one scope/folder menu, one plus and list actions")
 check(!ws.isVisible("today") && !ws.isVisible("info") && !ws.isVisible("board"),
       "Fresh default has no auxiliary planning, outline or board panels")
 func buttons(in view: NSView) -> [NSButton] {
@@ -1282,22 +1314,32 @@ check(notes.tree.isEmpty, "Scoped search does not show notes from another folder
 notes.window.makeKeyAndOrderFront(nil)
 let searchCommand = NSMenuItem(); searchCommand.representedObject = "search"
 notes.performNoteAction(searchCommand); spin()
-check(nav.scope == .all && notes.tree.map(\.url) == [standardNested], "Global search uses all indexed notes")
-if let fieldEditor = notes.searchField.currentEditor() as? NSTextView {
+if let sheet = notes.window.attachedSheet, let body = sheet.contentView,
+   let field = control("quickLibrarySearchField", in: body) as? NSSearchField,
+   let table = control("quickLibrarySearchResults", in: body) as? NSTableView {
   let originalURL = notes.currentURL
-  check(notes.control(notes.searchField, textView: fieldEditor, doCommandBy: #selector(NSResponder.moveDown(_:))) &&
+  field.stringValue = "вложенная запись"
+  field.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: field)); spin()
+  check(table.numberOfRows == 1 && nav.scope == .folder("Отдельная тема"), "Global overlay uses all indexed notes without changing the existing folder filter")
+  guard let fieldEditor = field.currentEditor() as? NSTextView else { fatalError("Global search receives a native text field editor") }
+  check(field.delegate?.control?(field, textView: fieldEditor, doCommandBy: #selector(NSResponder.moveDown(_:))) == true &&
         notes.currentURL == originalURL, "Keyboard candidate navigation does not open a different draft")
-  check(notes.control(notes.searchField, textView: fieldEditor, doCommandBy: #selector(NSResponder.insertNewline(_:))),
-        "Return invokes the search result action")
-  check(notes.currentURL == standardNested && notes.window.firstResponder === notes.editor,
-        "Keyboard result opens the exact note and returns focus to the editor")
-} else { check(false, "Global search receives a native text field editor") }
+  check(field.delegate?.control?(field, textView: fieldEditor, doCommandBy: #selector(NSResponder.insertNewline(_:))) == true,
+        "Return invokes the exact search result action")
+  spin()
+  check(notes.currentURL == standardNested && selectedNoteURL() == standardNested && notes.window.firstResponder === notes.editor,
+        "Keyboard result opens the exact note, makes it visible in the library and returns focus to the editor")
+} else { check(false, "Global search receives a real sheet and results table") }
 notes.performNoteAction(searchCommand); spin()
-if let fieldEditor = notes.searchField.currentEditor() as? NSTextView {
-  check(notes.control(notes.searchField, textView: fieldEditor, doCommandBy: #selector(NSResponder.cancelOperation(_:))) &&
-        notes.searchField.stringValue.isEmpty && selectedNoteURL() == standardNested,
-        "Escape clears the query and returns to selected note context")
-} else { check(false, "Global search can regain keyboard focus") }
+if let sheet = notes.window.attachedSheet, let body = sheet.contentView,
+   let field = control("quickLibrarySearchField", in: body) as? NSSearchField,
+   let fieldEditor = field.currentEditor() as? NSTextView {
+  check(field.delegate?.control?(field, textView: fieldEditor, doCommandBy: #selector(NSResponder.cancelOperation(_:))) == true,
+        "Escape dismisses the global search panel")
+  spin()
+  check(notes.window.attachedSheet == nil && notes.searchField.stringValue.isEmpty && selectedNoteURL() == standardNested,
+        "Escape preserves selected note context and no hidden filter remains")
+} else { check(false, "Global search can regain native keyboard focus") }
 nav.selectScope(.all); spin()
 notes.openCalendarNoteURL(NoteCalendarText.link(root: fixture, path: notes.relativePath(standardOther))); spin()
 check(notes.currentURL == standardOther && selectedNoteURL() == standardOther, "Deep link opens the exact indexed note and selects it")
@@ -1819,33 +1861,41 @@ try restart.run(); restart.waitUntilExit()
 check(restart.terminationStatus == 0, "Named layout restores in a new native process")
 notes.window.makeKeyAndOrderFront(nil)
 func settingsGeometry(_ label: String) {
-  let w = settings.window!, content = w.contentView!, tabs = settings.workspaceTabs!
+  let w = settings.presentingWindow, content = settings.workspaceSettingsView, tabs = settings.workspaceTabs!
   let scroll = tabs.selectedTabViewItem?.view as? NSScrollView
-  print("Settings \(label): window=\(w.frame) content=\(content.bounds) tabs=\(tabs.frame) scroll=\(String(describing: scroll?.frame)) document=\(String(describing: scroll?.documentView?.frame)) fitting=\(String(describing: scroll?.documentView?.fittingSize))")
+  print("Settings \(label): window=\(String(describing:w?.frame)) content=\(content.bounds) tabs=\(tabs.frame) scroll=\(String(describing: scroll?.frame)) document=\(String(describing: scroll?.documentView?.frame)) fitting=\(String(describing: scroll?.documentView?.fittingSize))")
 }
 settingsGeometry("before show")
+let beforeMainSettingsFrame=notes.window.frame
 notes.showSettings(); settings.workspaceTabs?.selectTabViewItem(withIdentifier: "Интеграции"); spin()
 settingsGeometry("after show")
-settings.window!.contentView!.layoutSubtreeIfNeeded()
+settings.workspaceSettingsView.layoutSubtreeIfNeeded()
 settingsGeometry("after layout")
-check(settings.workspaceTabs?.selectedTabViewItem?.label == "Виджеты" && !settings.widgetEnabled.isEnabled,
-      "Reorganized Widgets settings expose the actual unavailable state in the isolated test bundle")
-print("Settings geometry: window=\(settings.window!.frame), content=\(settings.window!.contentView!.bounds)")
-check(settings.window!.contentView!.bounds.height >= 480, "Settings content has a usable native window height")
-try snapshot(settings.window!.contentView!, "redesign-settings-widgets.png")
-let settingsFrame = settings.window!.frame
+check(settings.presentingWindow === notes.window && notes.window.frame == beforeMainSettingsFrame &&
+      settings.workspaceTabs?.selectedTabViewItem?.label == "Виджеты" && !settings.widgetEnabled.isEnabled,
+      "Widgets settings expose actual unavailable state without a second native window")
+print("Settings geometry: window=\(notes.window.frame), content=\(settings.workspaceSettingsView.bounds)")
+check(settings.workspaceSettingsView.bounds.height >= 480, "Settings content has a usable native main-window height")
+try snapshot(settings.workspaceSettingsView, "redesign-settings-widgets.png")
+let settingsFrame = notes.window.frame
 for item in settings.workspaceTabs!.tabViewItems {
   settings.workspaceTabs!.selectTabViewItem(item); spin(0.06)
-  check(settings.window!.frame == settingsFrame && (item.view?.bounds.height ?? 0) >= 480,
+  check(notes.window.frame == settingsFrame && (item.view?.bounds.height ?? 0) >= 430,
         "Settings pages preserve the usable window geometry: " + item.label)
 }
+let settingsMin = notes.window.contentMinSize
+notes.window.setContentSize(NSSize(width:max(640,settingsMin.width),height:max(430,settingsMin.height))); spin()
+for item in settings.workspaceTabs!.tabViewItems {
+  settings.workspaceTabs!.selectTabViewItem(item);spin(0.06)
+  check(settings.presentingWindow === notes.window && (item.view?.bounds.height ?? 0) >= 335 &&
+        (item.view?.bounds.width ?? 0) >= 390,
+        "Settings page remains readable at actual main-window minimum: "+item.label)
+}
 settings.workspaceTabs!.selectTabViewItem(withIdentifier: "Интеграции")
-let settingsMin = settings.window!.contentMinSize
-settings.window!.setContentSize(settingsMin); spin()
-check(settings.window!.contentView!.bounds.height >= 480, "Settings content minimum prevents collapsed height")
-settings.window!.setFrame(settingsFrame, display: true); spin()
+notes.window.setFrame(settingsFrame, display: true); spin()
 check(settings.workspaceTabs!.selectedTabViewItem?.identifier as? String == "Интеграции", "Settings resize keeps selected page")
-settings.close()
+settings.close();spin()
+check(notes.window.isVisible && settings.workspaceSettingsView.window == nil, "Closing embedded settings leaves main visible")
 print("PASS standard workspace: sizes/themes, scopes/search, selection, planning continuity, truthful widget settings")
 notes.window.orderOut(nil)
 print("PASS: \(checks) native workspace integration checks, standard and detached modes, settings, renderer, quick entry and Markdown safe writes")

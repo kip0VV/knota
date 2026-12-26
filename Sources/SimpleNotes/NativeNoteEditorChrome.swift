@@ -291,9 +291,10 @@ final class WorkspaceQuickLibrarySearch: NSObject, NSSearchFieldDelegate,
   private var accepted: URL?
   private var invalidated = false
 
-  init(app: NotesApp, host: NSWindow? = nil) {
+  init(app: NotesApp, host: NSWindow? = nil, initialQuery: String = "") {
     self.app = app; library = app.root.standardizedFileURL; hostWindow = host ?? app.window
-    let size = NSSize(width: min(460, max(260, hostWindow.frame.width - 40)), height: 300)
+    // Command palette: give results room without taking over a compact window.
+    let size = NSSize(width: min(680, max(260, hostWindow.frame.width - 48)), height: min(420, max(210, hostWindow.frame.height - 100)))
     panel = NSPanel(contentRect: NSRect(origin: .zero, size: size),
       styleMask: [.titled], backing: .buffered, defer: false)
     super.init()
@@ -304,7 +305,8 @@ final class WorkspaceQuickLibrarySearch: NSObject, NSSearchFieldDelegate,
     let body = NSView(frame: NSRect(origin: .zero, size: size))
     body.wantsLayer = true; body.layer?.backgroundColor = ModernPalette.surface.cgColor
     panel.contentView = body
-    search.placeholderString = "Название или текст заметки"
+    search.placeholderString = "Поиск по всем заметкам"
+    search.stringValue = initialQuery
     search.sendsSearchStringImmediately = true; search.delegate = self
     search.setAccessibilityLabel("Поиск по всем заметкам")
     search.identifier = .init("quickLibrarySearchField"); search.setAccessibilityIdentifier("quickLibrarySearchField")
@@ -350,16 +352,33 @@ final class WorkspaceQuickLibrarySearch: NSObject, NSSearchFieldDelegate,
       self.panel.orderOut(nil)
       self.matches.removeAll(); self.table.reloadData(); self.search.stringValue = ""
       guard !self.invalidated else { onFinish(); return }
+      var opened = false
       if self.app.root.standardizedFileURL == self.library, let target,
         NoteLinkIdentity.containedRegularNote(target, root: self.library) {
         if self.app.quickMode { self.app.expandQuickNote() }
         self.app.openNote(target)
-      } else if let field = self.previousField, field.window === self.hostWindow {
-        self.hostWindow.makeFirstResponder(field)
-        if let range = self.previousRange, let editor = field.currentEditor() as? NSTextView,
-          NSMaxRange(range) <= (editor.string as NSString).length { editor.setSelectedRange(range) }
-      } else if let responder = self.previousResponder, (responder as? NSView)?.window === self.hostWindow {
-        self.hostWindow.makeFirstResponder(responder)
+        opened = self.app.currentURL?.standardizedFileURL == target.standardizedFileURL
+        // A successful selection outside the current folder/filter should be
+        // visible in the library. Cancellation never changes that context.
+        if opened, let navigation = self.app.nativeLibraryNavigation,
+           self.app.findNode(target, in: self.app.tree) == nil || !self.app.searchQuery.isEmpty {
+          navigation.selectScope(self.app.currentDocumentKind == .board ? .boards : .all)
+          self.app.synchronizeLibrarySelection()
+        }
+        if opened {
+          if let canvas = self.app.floatingWorkspace?.canvasBoard, !canvas.isHidden { canvas.focusCanvas() }
+          else if self.app.mode.selectedSegment == 1, let preview = self.app.preview { preview.window?.makeFirstResponder(preview) }
+          else { self.app.editor.window?.makeFirstResponder(self.app.editor) }
+        }
+      }
+      if !opened {
+        if let field = self.previousField, field.window === self.hostWindow {
+          self.hostWindow.makeFirstResponder(field)
+          if let range = self.previousRange, let editor = field.currentEditor() as? NSTextView,
+            NSMaxRange(range) <= (editor.string as NSString).length { editor.setSelectedRange(range) }
+        } else if let responder = self.previousResponder, (responder as? NSView)?.window === self.hostWindow {
+          self.hostWindow.makeFirstResponder(responder)
+        }
       }
       onFinish()
     }

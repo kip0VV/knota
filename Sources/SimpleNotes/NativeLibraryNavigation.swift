@@ -244,14 +244,14 @@ final class NativeLibraryNavigation: NSView, NSOutlineViewDataSource, NSOutlineV
     onScopeChange?(scope)
   }
 
-  /// Keep the original search field, indexed outline and actions. Replace only
-  /// their chrome, once for both the default and custom workspace layouts.
+  /// Keep the original index/outline and actions; library search is presented
+  /// through the existing global search panel, not a permanent input row.
   func installUnifiedLibrary(in body: NSView) {
     guard unifiedLibrary == nil,
       let listScroll = app.outline.enclosingScrollView,
       listScroll.superview === body else { return }
     unifiedLibrary = body
-    let retained: [NSView] = [app.searchField, listScroll]
+    let retained: [NSView] = [listScroll]
     let oldChildren = body.subviews
     NSLayoutConstraint.deactivate(body.constraints.filter { constraint in
       oldChildren.contains { $0 === (constraint.firstItem as? NSView) || $0 === (constraint.secondItem as? NSView) }
@@ -282,8 +282,16 @@ final class NativeLibraryNavigation: NSView, NSOutlineViewDataSource, NSOutlineV
     }
     let plus = icon("plus", "Новая заметка", "libraryNewNote", target: app, action: #selector(NotesApp.newNote))
     createButton = plus
-    let commands = icon("arrow.up.arrow.down", "Сортировка и действия библиотеки", "libraryListActions", target: self, action: #selector(showListActions(_:)))
+    let commands = icon("line.3.horizontal.decrease", "Сортировка и действия библиотеки", "libraryListActions", target: self, action: #selector(showListActions(_:)))
+    let search = icon("magnifyingglass", "Поиск по всем заметкам", "libraryGlobalSearch", target: self, action: #selector(showGlobalSearch(_:)))
+    for (button, symbol) in [(plus,"plus"),(commands,"line.3.horizontal.decrease"),(search,"magnifyingglass")] {
+      button.title = ""; button.controlSize = .small; button.compactTitlebar = true
+      button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
+    }
     scopePicker.role = .plain
+    scopePicker.compactTitlebar = true
+    scopePicker.controlSize = .small
     scopePicker.alignment = .left
     scopePicker.font = .systemFont(ofSize: 13, weight: .medium)
     scopePicker.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
@@ -316,29 +324,28 @@ final class NativeLibraryNavigation: NSView, NSOutlineViewDataSource, NSOutlineV
     feedback.maximumNumberOfLines = 1
     let footerLine = NSBox()
     footerLine.boxType = .separator
-    for view in [plus, commands, scopePicker, profileButton, libraryTrash, feedback, footerLine] {
+    for view in [plus, commands, search, scopePicker, profileButton, libraryTrash, feedback, footerLine] {
       view.translatesAutoresizingMaskIntoConstraints = false
       body.addSubview(view)
     }
     feedbackHeight = feedback.heightAnchor.constraint(equalToConstant: 0)
     NSLayoutConstraint.activate([
-      app.searchField.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: ModernSpacing.sidebarInset),
-      app.searchField.topAnchor.constraint(equalTo: body.topAnchor, constant: ModernSpacing.sm),
-      app.searchField.heightAnchor.constraint(equalToConstant: 28),
-      app.searchField.trailingAnchor.constraint(equalTo: plus.leadingAnchor, constant: -ModernSpacing.controlGap),
-      plus.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -ModernSpacing.sidebarInset),
-      plus.centerYAnchor.constraint(equalTo: app.searchField.centerYAnchor),
-      plus.widthAnchor.constraint(equalToConstant: ModernSpacing.compactControl), plus.heightAnchor.constraint(equalToConstant: ModernSpacing.compactControl),
-      scopePicker.leadingAnchor.constraint(equalTo: app.searchField.leadingAnchor, constant: -ModernSpacing.xs),
-      scopePicker.topAnchor.constraint(equalTo: app.searchField.bottomAnchor, constant: ModernSpacing.xs),
+      scopePicker.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: ModernSpacing.sidebarInset - ModernSpacing.xs),
+      scopePicker.topAnchor.constraint(equalTo: body.topAnchor, constant: ModernSpacing.sm),
       scopePicker.heightAnchor.constraint(equalToConstant: ModernSpacing.compactControl),
-      scopePicker.trailingAnchor.constraint(equalTo: commands.leadingAnchor, constant: -ModernSpacing.controlGap),
-      commands.trailingAnchor.constraint(equalTo: plus.trailingAnchor),
+      scopePicker.trailingAnchor.constraint(equalTo: plus.leadingAnchor, constant: -ModernSpacing.controlGap),
+      plus.trailingAnchor.constraint(equalTo: commands.leadingAnchor, constant: -ModernSpacing.micro),
+      commands.trailingAnchor.constraint(equalTo: search.leadingAnchor, constant: -ModernSpacing.micro),
+      search.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -ModernSpacing.sidebarInset),
+      plus.centerYAnchor.constraint(equalTo: scopePicker.centerYAnchor),
       commands.centerYAnchor.constraint(equalTo: scopePicker.centerYAnchor),
-      commands.widthAnchor.constraint(equalToConstant: 28), commands.heightAnchor.constraint(equalToConstant: 28),
+      search.centerYAnchor.constraint(equalTo: scopePicker.centerYAnchor),
+      plus.widthAnchor.constraint(equalToConstant: ModernSpacing.compactControl), plus.heightAnchor.constraint(equalToConstant: ModernSpacing.compactControl),
+      commands.widthAnchor.constraint(equalToConstant: ModernSpacing.compactControl), commands.heightAnchor.constraint(equalToConstant: ModernSpacing.compactControl),
+      search.widthAnchor.constraint(equalToConstant: ModernSpacing.compactControl), search.heightAnchor.constraint(equalToConstant: ModernSpacing.compactControl),
       feedback.topAnchor.constraint(equalTo: scopePicker.bottomAnchor),
-      feedback.leadingAnchor.constraint(equalTo: app.searchField.leadingAnchor),
-      feedback.trailingAnchor.constraint(equalTo: plus.trailingAnchor), feedbackHeight!,
+      feedback.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: ModernSpacing.sidebarInset),
+      feedback.trailingAnchor.constraint(equalTo: search.trailingAnchor), feedbackHeight!,
       listScroll.leadingAnchor.constraint(equalTo: body.leadingAnchor),
       listScroll.trailingAnchor.constraint(equalTo: body.trailingAnchor),
       listScroll.topAnchor.constraint(equalTo: feedback.bottomAnchor, constant: ModernSpacing.xs),
@@ -360,24 +367,17 @@ final class NativeLibraryNavigation: NSView, NSOutlineViewDataSource, NSOutlineV
     refreshLibraryChrome()
   }
 
+  @objc private func showGlobalSearch(_ sender: Any?) {
+    app.floatingWorkspace?.openQuickLibrarySearch()
+  }
+
   func refreshLibraryChrome() {
     guard unifiedLibrary != nil else { return }
     let createLabel = scope == .boards ? "Новая доска" : "Новая заметка"
     createButton?.setAccessibilityLabel(createLabel); createButton?.toolTip = createLabel
     let fullTitle = { if case .folder(let path) = scope, !path.isEmpty { return path }; return scope.title }()
     let title = scope.title
-    let font = scopePicker.font ?? NSFont.systemFont(ofSize: 13, weight: .medium)
-    let width = max(30, (scopePicker.bounds.width > 0 ? scopePicker.bounds.width : 190) - 36)
-    let attributes: [NSAttributedString.Key: Any] = [.font: font]
-    var visibleTitle = title
-    if (title as NSString).size(withAttributes: attributes).width > width {
-      var shortened = title.prefix(80)
-      while !shortened.isEmpty && ((String(shortened) + "…") as NSString).size(withAttributes: attributes).width > width {
-        shortened = shortened.dropLast()
-      }
-      visibleTitle = String(shortened) + "…"
-    }
-    if scopePicker.title != visibleTitle { scopePicker.title = visibleTitle }
+    if scopePicker.title != title { scopePicker.title = title }
     scopePicker.setAccessibilityLabel("Область выбора заметок")
     scopePicker.setAccessibilityValue(fullTitle)
     scopePicker.toolTip = fullTitle
@@ -1184,9 +1184,11 @@ extension NotesApp {
 
   /// A single global search entry point shared by the existing configurable
   /// command and the navigation. Does not recreate the editor.
-  func focusNativeLibrarySearch() {
+  func focusNativeLibrarySearch(initialQuery: String = "") {
+    if let floatingWorkspace { floatingWorkspace.openQuickLibrarySearch(initialQuery: initialQuery); return }
     guard let navigation = nativeLibraryNavigation, navigation.isEnabledInWorkspace else { return }
     navigation.selectScope(.all, clearSearch: false)
+    searchField.stringValue = initialQuery
     setMenuVisible(true, animated: true)
     window.makeFirstResponder(searchField)
   }

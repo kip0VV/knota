@@ -18,7 +18,7 @@ func wait(_ message:String,timeout:Double=5,_ condition:()->Bool){
 func views(_ v:NSView)->[NSView]{[v]+v.subviews.flatMap(views)}
 func find(_ id:String,_ w:NSWindow, visible:Bool=true)->NSView?{
   let list=(w.contentView.map(views) ?? []) + (w.styleMask.contains(.titled) ? w.titlebarAccessoryViewControllers.flatMap{views($0.view)} : [])
-  return list.first{$0.identifier?.rawValue==id && (!visible || !$0.isHiddenOrHasHiddenAncestor) && $0.window===w}
+  return list.first{($0.identifier?.rawValue==id || $0.accessibilityIdentifier()==id) && (!visible || !$0.isHiddenOrHasHiddenAncestor) && $0.window===w}
 }
 func click(_ id:String,_ w:NSWindow){
   guard let b=find(id,w) as? NSButton else{fatalError("Missing actual control \(id)")}
@@ -234,6 +234,38 @@ if let traffic=main.standardWindowButton(.zoomButton),!traffic.isHiddenOrHasHidd
 check(titleFrames[0].minX<160 && titleFrames[3].maxX<main.frame.width/2,"Navigation stays grouped at the leading edge")
 click("standardListToggle",main);check(ws.sidebar.isHidden && libraryControl.accessibilityLabel()=="Показать библиотеку","Actual titlebar library button hides library and announces how to restore it")
 click("standardListToggle",main);check(!ws.sidebar.isHidden && libraryControl.accessibilityLabel()=="Скрыть библиотеку","Actual titlebar library button restores library and describes its new action")
+// The compact library header preserves its four actions in a single row.
+let libraryHeaderIDs=["libraryScopePicker","libraryNewNote","libraryListActions","libraryGlobalSearch"]
+let libraryHeader=libraryHeaderIDs.map { id -> NSButton in
+  guard let button=find(id,main) as? NSButton else{fatalError("Missing new library header action "+id)}
+  return button
+}
+let libraryBounds=libraryHeader.map{$0.convert($0.bounds,to:ws.sidebar)}
+check(find("librarySearchField",main)==nil,"Standard library does not retain the old persistent search field")
+check(libraryBounds.allSatisfy{ws.sidebar.bounds.contains($0) && abs($0.midY-libraryBounds[0].midY)<1} &&
+  zip(libraryBounds,libraryBounds.dropFirst()).allSatisfy{left,right in left.maxX <= right.minX+1},
+  "Scope, New, Sort/actions and Search share one row and distinct hit targets")
+check(libraryHeader.dropFirst().allSatisfy{$0.image != nil && $0.imagePosition == .imageOnly && $0.isEnabled &&
+  !($0.accessibilityLabel() ?? "").isEmpty},"Three compact icon commands have accessible names and targets")
+let noteBeforeHeaderSearch=app.currentURL
+let scopeBeforeHeaderSearch=app.nativeLibraryNavigation?.scope
+click("libraryGlobalSearch",main)
+wait("Library search icon opens the existing native global search overlay"){main.attachedSheet?.identifier?.rawValue=="quickLibrarySearchPanel"}
+let librarySearchSheet=main.attachedSheet!
+let librarySearchField=find("quickLibrarySearchField",librarySearchSheet) as! NSSearchField
+let librarySearchResults=find("quickLibrarySearchResults",librarySearchSheet) as! NSTableView
+librarySearchField.stringValue="Обычная заметка"
+librarySearchField.currentEditor()?.string="Обычная заметка"
+librarySearchField.delegate?.controlTextDidChange?(Notification(name:NSControl.textDidChangeNotification,object:librarySearchField));spin()
+check(librarySearchResults.numberOfRows==1,"Actual global search icon shares indexed note results")
+guard let libraryFieldEditor=librarySearchField.currentEditor() as? NSTextView,
+  let libraryFieldDelegate=librarySearchField.delegate else{fatalError("Actual search field editor")}
+check(libraryFieldDelegate.control?(librarySearchField,textView:libraryFieldEditor,doCommandBy:#selector(NSResponder.cancelOperation(_:))) == true,
+      "Escape handled by the actual search input")
+wait("Closing library search restores previous workspace"){main.attachedSheet==nil}
+check(app.currentURL==noteBeforeHeaderSearch && app.nativeLibraryNavigation?.scope==scopeBeforeHeaderSearch && !ws.sidebar.isHidden,
+      "Canceling header search leaves actual document, library and current scope unchanged")
+try capture(main,"library-compact-header.png")
 if let top=main.contentView?.superview, let output=ProcessInfo.processInfo.environment["NAVIGATION_SNAPSHOTS"] {
   for theme in ["light", "dark"] {
     defaults.set(theme,forKey:"appearance");app.applyTheme();spin()
@@ -431,28 +463,54 @@ check(!ws.isFullGraphVisible && maps().isEmpty,"Direct note navigation cleanly l
 
 // Inspect the actual settings pages in both themes, including the four
 // widget options. No production preferences are loaded by this bundle.
+let settingsReturnText=app.editor.string, settingsReturnURL=app.currentURL
+let settingsReturnSelection=app.editor.selectedRange(), settingsReturnMode=app.mode.selectedSegment
+let settingsReturnScope=app.nativeLibraryNavigation?.scope
 app.showSettings(); spin()
 let settings = app.settingsController!
-let settingsWindow = settings.window!, settingsTabs = settings.workspaceTabs!
+let settingsWindow = settings.presentingWindow!, settingsTabs = settings.workspaceTabs!
+let settingsRoot=settings.workspaceSettingsView
+check(ws.isSettingsVisible && settingsWindow===main && settingsRoot.window===main && settings.window?.isVisible != true,
+      "Normal settings occupies the existing main window, not a second window")
+check(find("noteDocumentTitle",main)==nil && find("libraryScopePicker",main)==nil,
+      "Settings replaces the workspace rather than leaving note/library controls visibly behind it")
+check(settingsTabs.tabViewItems.map(\.label)==["Основные","Редактор","Планирование","Виджеты","Горячие клавиши","Экспорт PDF"],
+      "Left settings navigation keeps six sections; no separate Panels")
 for theme in ["dark", "light"] {
   defaults.set(theme, forKey: "appearance"); app.applyTheme(); spin()
-  settingsTabs.selectTabViewItem(withIdentifier: "Интеграции"); spin()
-  settingsWindow.contentView!.layoutSubtreeIfNeeded()
-  let settingsBackground = NSColor(cgColor: settingsWindow.contentView!.layer!.backgroundColor!)!.usingColorSpace(.sRGB)!
+  click("settings.section.Интеграции",main); spin()
+  settingsRoot.layoutSubtreeIfNeeded()
+  let settingsBackground = NSColor(cgColor: settingsRoot.layer!.backgroundColor!)!.usingColorSpace(.sRGB)!
   let expectedBackground = ModernPalette.surface.usingColorSpace(.sRGB)!
   check(abs(settingsBackground.redComponent - expectedBackground.redComponent) < 0.01 &&
         abs(settingsBackground.greenComponent - expectedBackground.greenComponent) < 0.01 &&
         abs(settingsBackground.blueComponent - expectedBackground.blueComponent) < 0.01,
         "Live settings background follows the active theme: " + theme)
-  check(settingsTabs.selectedTabViewItem?.label == "Виджеты" && settingsWindow.contentView!.bounds.height >= 480, "Settings widget page retains usable geometry in " + theme)
+  check(settingsTabs.selectedTabViewItem?.label == "Виджеты" && settingsRoot.bounds.height >= 480, "Settings widget page retains usable geometry in " + theme)
+  let widgetLabels=views(settingsTabs.selectedTabViewItem!.view!).compactMap{($0 as? NSTextField)?.stringValue}
+  check(["Список по датам","Полотно дат","Избранные заметки","План на день"].allSatisfy{widgetLabels.contains($0)},
+        "All four actual widget source rows remain in embedded settings")
   try capture(settingsWindow, "settings-widgets-\(theme).png")
-  let originalSize = settingsWindow.contentView!.bounds.size
+  let originalSize = settingsRoot.bounds.size
   for tab in settingsTabs.tabViewItems {
-    settingsTabs.selectTabViewItem(tab); spin(0.06)
-    check(settingsWindow.contentView!.bounds.size == originalSize && (tab.view?.bounds.height ?? 0) >= 480, "Settings page remains aligned: " + tab.label)
+    guard let sectionID=tab.identifier as? String else{fatalError("Missing stable settings section")}
+    click("settings.section."+sectionID,main); spin(0.06)
+    check(settingsTabs.selectedTabViewItem===tab && settingsRoot.bounds.size == originalSize && (tab.view?.bounds.height ?? 0) >= 480,
+          "Real left-navigation page remains aligned: " + tab.label)
   }
+  click("settings.section.Общие",main)
+  let general=views(settingsTabs.selectedTabViewItem!.view!)
+  check(general.contains{$0.identifier?.rawValue=="settings.workspaceSection"} &&
+    ["sidebar","editor","folders","info","today","board","reminders","fullTools","lock"].allSatisfy { id in
+      general.contains{($0 as? NSSwitch)?.identifier?.rawValue==id}
+    },"All former Panels controls are preserved in actual General content")
+  try capture(main,"settings-general-\(theme).png")
 }
-settings.close()
+click("settings.returnToApp",main)
+check(!ws.isSettingsVisible && app.currentURL==settingsReturnURL && app.editor.string==settingsReturnText &&
+  app.editor.selectedRange()==settingsReturnSelection && app.mode.selectedSegment==settingsReturnMode &&
+  app.nativeLibraryNavigation?.scope==settingsReturnScope && find("noteDocumentTitle",main) != nil,
+  "Embedded Back restores the same document, text, selection, mode and library scope")
 for theme in ["dark", "light"] {
   defaults.set(theme, forKey: "appearance"); app.applyTheme(); spin()
   app.showNoteAttachments(); spin()

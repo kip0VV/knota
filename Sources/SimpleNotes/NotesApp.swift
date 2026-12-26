@@ -73,6 +73,10 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
   var notesActionsMenu: NSMenu?
   var insertionActionsMenu: NSMenu?
   var floatingWorkspace: FloatingWorkspace?
+  // The workspace and settings are sibling presentations inside the one
+  // native window. Keeping the original live content mounted preserves its
+  // editor, preview, canvas, and panel layout across a settings visit.
+  private(set) var workspaceContentView: NSView?
   private(set) var homeView: NativeHomeView?
   private(set) var isHomeVisible = false
   private weak var homeReturnResponder: NSResponder?
@@ -337,8 +341,12 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
     window.minSize = Self.regularWindowMinimum
     window.delegate = self
     window.isReleasedWhenClosed = false
-    let outer = HoverContent()
-    window.contentView = outer
+    let presentation = NSView()
+    window.contentView = presentation
+    let outer = HoverContent(frame: presentation.bounds)
+    outer.autoresizingMask = [.width, .height]
+    presentation.addSubview(outer)
+    workspaceContentView = outer
     window.acceptsMouseMovedEvents = true
     let view = NSView()
     let sidebar = NSView()
@@ -833,7 +841,8 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
   func handleHover(_ point: NSPoint, in outer: NSView) {
     // The full canvas shares the window edge with the library hot zone.
     // While drawing, keep the library under explicit user control.
-    guard floatingWorkspace?.canvasBoard == nil, floatingWorkspace?.standardLayout != true else { cancelSidebarHover(); return }
+    guard floatingWorkspace?.isSettingsVisible != true, floatingWorkspace?.canvasBoard == nil,
+      floatingWorkspace?.standardLayout != true else { cancelSidebarHover(); return }
     guard !sidebarResizeActive, floatingWorkspace?.groupedPanels.contains("sidebar") != true else { return }
     guard !quickMode, !readingFocus.isActive, !menuTracking, Date() >= suppressHoverUntil else { return }
     if menuVisible && Date() < manualRevealUntil { return }
@@ -902,11 +911,20 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
   }
   @objc func showSettings() {
     guard allowProfileContent() else { return }
-    hoverTimer?.invalidate()
+    cancelSidebarHover()
+    // A compact note cannot present a full page without forcing its save /
+    // expansion transaction. Only that mode (or the absence of a built main
+    // workspace) uses the existing standalone fallback.
+    guard NSApp.modalWindow == nil, window?.attachedSheet == nil else { return }
     if settingsController == nil { settingsController = NotesSettingsController(app: self) }
-    settingsController?.refresh()
-    settingsController?.showWindow(nil)
-    settingsController?.window?.makeKeyAndOrderFront(nil)
+    guard let controller = settingsController else { return }
+    if !quickMode, let workspace = floatingWorkspace {
+      if workspace.showSettings(controller) { controller.refresh() }
+      return
+    }
+    controller.refresh()
+    controller.showWindow(nil)
+    controller.window?.makeKeyAndOrderFront(nil)
   }
   @objc func toggleDate() {
     defaults.set(!showDates, forKey: "showDates")
@@ -948,6 +966,9 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
     if startupComplete { publishDateWidgets() }
   }
   func windowDidResize(_ notification: Notification) {
+    // Settings resizing is not a request to resize or save the hidden work
+    // layout. Reflow it only once when returning to the document surface.
+    guard floatingWorkspace?.isSettingsVisible != true else { return }
     floatingWorkspace?.layout()
     guard floatingWorkspace?.standardLayout != true else { return }
     guard !quickMode, !readingFocus.isActive, sidebarWidth != nil, headerHeight != nil else { return }
@@ -3437,7 +3458,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
   // The home router is an overlay on the same live workspace. Neither
   // showing it nor continuing the current note reloads a file/editor.
   private func installHome() {
-    guard homeView == nil, let host = window.contentView else { return }
+    guard homeView == nil, let host = workspaceContentView ?? window.contentView else { return }
     let home = NativeHomeView(onAction: { [weak self] action in
       self?.routeHome(action) ?? false
     })
@@ -3464,7 +3485,8 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
 
   func showHome() {
     guard allowProfileContent() else { return }
-    guard startupComplete, let home = homeView, let host = window.contentView else { return }
+    guard startupComplete, let home = homeView, let host = workspaceContentView ?? window.contentView else { return }
+    floatingWorkspace?.returnFromSettings(restoreFocus: false)
     if quickMode { expandQuickNoteImmediately() }
     guard !quickMode else { return }
     if !isHomeVisible {
@@ -3498,6 +3520,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
 
   func showWorkArea() {
     guard allowProfileContent() else { return }
+    floatingWorkspace?.returnFromSettings(restoreFocus: false)
     floatingWorkspace?.leaveFullPlanning()
     guard isHomeVisible else { refreshHomeTitlebar(); return }
     isHomeVisible = false
@@ -3669,9 +3692,9 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
     case .search(let query):
       showWorkArea()
       if readingFocus.isActive { leaveReadingFocus() }
-      searchField.stringValue = query
-      if nativeLibraryRowsActive { focusNativeLibrarySearch() }
-      else { setMenuVisible(true, animated: true); window.makeFirstResponder(searchField); applySearch() }
+      if let floatingWorkspace { floatingWorkspace.openQuickLibrarySearch(initialQuery: query) }
+      else if nativeLibraryRowsActive { focusNativeLibrarySearch(initialQuery: query) }
+      else { searchField.stringValue = query; setMenuVisible(true, animated: true); window.makeFirstResponder(searchField); applySearch() }
       return true
     case .insertLink(let source):
       return showNoteLinkPicker(source: source)

@@ -212,19 +212,55 @@ for theme in ["dark","light"] {
   try capture(ws.host,"\(prefix)-\(theme)-workspace-1200.png")
   try capture(ws.sidebar,"\(prefix)-\(theme)-library-controls.png")
   try capture(ws.main.header,"\(prefix)-\(theme)-note-header.png")
-  let scope=find("libraryScopePicker") as! NSButton
+  // The actual compact toolbar is one row; no persistent search field
+  // occupies a second line. Search invokes the existing indexed overlay.
+  let libraryIDs=["libraryScopePicker","libraryNewNote","libraryListActions","libraryGlobalSearch"]
+  let libraryButtons=libraryIDs.map { id -> NSButton in
+    guard let button=find(id) as? NSButton else{fatalError("Missing compact library control "+id)}
+    return button
+  }
+  let libraryFrames=libraryButtons.map{$0.convert($0.bounds,to:ws.sidebar)}
+  verify(find("librarySearchField")==nil,"Standard library no longer has a permanent search field")
+  verify(libraryButtons.allSatisfy{$0.isEnabled && !($0.accessibilityLabel() ?? "").isEmpty},"All four compact library controls are real accessible actions")
+  verify(libraryFrames.allSatisfy{ws.sidebar.bounds.contains($0) && abs($0.midY-libraryFrames[0].midY)<1},
+         "All four library actions fit on a single shared row")
+  verify(zip(libraryFrames,libraryFrames.dropFirst()).allSatisfy{left,right in left.maxX <= right.minX+1},
+         "Scope left, then New, Sort/actions, Search without overlapping hit areas")
+  verify(libraryButtons.dropFirst().allSatisfy{$0.image != nil && $0.imagePosition == .imageOnly && $0.bounds.width>=ModernSpacing.compactControl-1},
+         "Three trailing library commands use compact image-only hit targets")
+  let scope=libraryButtons[0]
   try captureMenu(scope,"\(prefix)-\(theme)-scope-dropdown")
   let read = find("noteReadingToggle") as! NSButton
   read.performClick(nil);spin(0.5)
   try capture(ws.main.header,"\(prefix)-\(theme)-reading-header.png")
   read.performClick(nil);spin()
+  let editorTextBeforeSettings=app.editor.string
+  let selectedBeforeSettings=app.editor.selectedRange()
   app.showSettings(); spin()
-  let settings = app.settingsController!, settingsWindow = settings.window!, settingsTabs = settings.workspaceTabs!
-  settingsTabs.selectTabViewItem(withIdentifier:"Интеграции"); spin()
-  try capture(settingsWindow.contentView!,"\(prefix)-\(theme)-settings-widgets.png")
-  for tab in settingsTabs.tabViewItems {if tab.label.contains("Внеш") || tab.label.contains("Оформ") || tab.label.contains("Основ") || tab.label.contains("Настрой") { settingsTabs.selectTabViewItem(tab);spin();try capture(settingsWindow.contentView!,"\(prefix)-\(theme)-settings-\(tab.label).png")}}
-  settingsTabs.selectTabViewItem(withIdentifier:"Общие"); spin()
-  let popup = descend(settingsWindow.contentView!).compactMap { $0 as? ModernPopUpButton }.first {
+  let settings = app.settingsController!, settingsWindow = settings.presentingWindow!, settingsTabs = settings.workspaceTabs!
+  let settingsRoot=settings.workspaceSettingsView
+  verify(ws.isSettingsVisible && settingsWindow===app.window && settingsRoot.window===app.window &&
+    settings.window?.isVisible != true && find("noteDocumentTitle")==nil,"Settings occupies the main workspace without a second normal settings window or visible editor")
+  verify(settingsTabs.tabViewItems.map(\.label)==["Основные","Редактор","Планирование","Виджеты","Горячие клавиши","Экспорт PDF"],
+         "Exactly six real navigation sections remain; Panels is no longer a separate tab")
+  func settingsAction(_ id:String)->NSButton {
+    guard let button=descend(settingsRoot).first(where:{($0.identifier?.rawValue==id || $0.accessibilityIdentifier()==id) && !$0.isHiddenOrHasHiddenAncestor}) as? NSButton,
+      button.isEnabled else{fatalError("Missing reachable settings action "+id)}
+    return button
+  }
+  settingsAction("settings.section.Интеграции").performClick(nil); spin()
+  verify(settingsTabs.selectedTabViewItem?.label=="Виджеты","Actual left navigation selects the widgets settings")
+  try capture(settingsRoot,"\(prefix)-\(theme)-settings-widgets.png")
+  for tab in settingsTabs.tabViewItems {if tab.label.contains("Внеш") || tab.label.contains("Оформ") || tab.label.contains("Основ") || tab.label.contains("Настрой") { settingsTabs.selectTabViewItem(tab);spin();try capture(settingsRoot,"\(prefix)-\(theme)-settings-\(tab.label).png")}}
+  settingsAction("settings.section.Общие").performClick(nil); spin()
+  let general=descend(settingsTabs.selectedTabViewItem!.view!)
+  let oldPanelIDs=["sidebar","editor","folders","info","today","board","reminders","fullTools","lock"]
+  verify(oldPanelIDs.allSatisfy { id in general.contains{($0 as? NSSwitch)?.identifier?.rawValue==id}},
+    "All earlier panel visibility and placement-lock switches remain in General")
+  verify(["Сохранить текущую…","Применить","Удалить","Сбросить расположение"].allSatisfy { title in
+    general.compactMap{$0 as? NSButton}.contains{$0.title==title}
+  } && general.contains{$0.accessibilityLabel()=="Мои раскладки"},"Named layout management and reset remain in relocated settings")
+  let popup = descend(settingsRoot).compactMap { $0 as? ModernPopUpButton }.first {
     !$0.isHiddenOrHasHiddenAncestor && $0.itemArray.contains { $0.title.localizedCaseInsensitiveContains("Главн") }
   }!
   verify(popup.numberOfItems >= 2 && popup.intrinsicContentSize.height >= 28, "Settings select retains all choices and compact geometry")
@@ -243,7 +279,10 @@ for theme in ["dark","light"] {
   popup.performClick(nil);spin(); let choosing=menuBody()!;sendKey(125,body:choosing);sendKey(36,body:choosing)
   verify(popup.indexOfSelectedItem != oldSelection && menuBody() == nil,"Keyboard chooses actual startup option")
   popup.selectItem(at:oldSelection);if let action=popup.action {_ = NSApp.sendAction(action,to:popup.target,from:popup)}
-  settings.close()
+  settingsAction("settings.returnToApp").performClick(nil);spin()
+  verify(!ws.isSettingsVisible && app.currentURL==first && app.editor.string==editorTextBeforeSettings &&
+    app.editor.selectedRange()==selectedBeforeSettings && find("noteDocumentTitle") != nil,
+    "Actual embedded Settings Back restores the same document, editor bytes, selection and toolbar")
   app.showNoteAttachments(); spin()
   let material = NSApp.windows.first {$0.isVisible && $0.windowController is NativeAttachmentsController}!
   try capture(material.contentView!,"\(prefix)-\(theme)-materials.png")

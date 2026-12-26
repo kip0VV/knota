@@ -130,10 +130,47 @@ func runFullWindowRuntimeChecks(fixture: URL) throws {
     notes.applyTheme()
     precondition(js("document.querySelectorAll('#body .katex').length") as? Int == formulaCount)
   }
-  // Settings controller is real, not replaced with an empty test view.
-  notes.showSettings()
-  precondition(notes.settingsController?.window?.contentView != nil)
-  notes.settingsController?.window?.orderOut(nil)
+  // Normal Settings is mounted in the real main workspace, with the
+  // same editor and WebKit renderer kept alive. Only the fallback used
+  // without a workspace is a standalone settings NSWindow.
+  notes.showWindow()
+  let workspace=notes.floatingWorkspace!
+  func views(_ view:NSView)->[NSView]{[view]+view.subviews.flatMap(views)}
+  func enterSettings() {
+    notes.showSettings()
+    wait { workspace.isSettingsVisible }
+    guard let settings=notes.settingsController else{preconditionFailure("Missing real Settings controller")}
+    precondition(settings.presentingWindow===notes.window &&
+      settings.workspaceSettingsView.window===notes.window && settings.window?.isVisible != true,
+      "Normal settings uses the original main window, not a second window")
+    precondition(settings.workspaceTabs?.tabViewItems.contains(where:{$0.label=="Панели"})==false,
+      "Standalone Panels tab removed, without destroying stored panel options")
+  }
+  func leaveSettings() {
+    guard let root=notes.settingsController?.workspaceSettingsView,
+      let back=views(root).first(where:{$0.identifier?.rawValue=="settings.returnToApp" && !$0.isHiddenOrHasHiddenAncestor}) as? NSButton,
+      back.isEnabled else{preconditionFailure("Missing actual Settings Back action")}
+    back.performClick(nil)
+    wait { !workspace.isSettingsVisible }
+  }
+  let readingText=notes.editor.string, readingURL=notes.currentURL
+  enterSettings()
+  leaveSettings()
+  wait { notes.previewReady }
+  precondition(notes.preview===webView && notes.mode.selectedSegment==1 && notes.currentURL==readingURL &&
+    notes.editor.string==readingText && js("document.querySelectorAll('#body .katex').length") as? Int == formulaCount,
+    "Back restores the same reading renderer, document and math content")
+  // The actual NSTextView selection must survive the same route, even
+  // when WebKit isn't the chosen presentation.
+  notes.mode.selectedSegment=0;notes.changeMode()
+  notes.window.makeFirstResponder(notes.editor)
+  let editingSelection=NSRange(location:7,length:5)
+  notes.editor.setSelectedRange(editingSelection)
+  enterSettings()
+  leaveSettings()
+  precondition(notes.currentURL==readingURL && notes.mode.selectedSegment==0 &&
+    notes.editor.string==readingText && notes.editor.selectedRange()==editingSelection,
+    "Back restores editable content, mode and exact text selection")
   notes.dirty = false
   notes.openQuickNote()
   precondition(notes.quickMode && notes.window.frame.width < 600)

@@ -256,6 +256,14 @@ extension NotesApp {
       guard let active, active.isKeyWindow, active.attachedSheet == nil,
         event.window == nil || event.window === active else { return event }
       let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+      // The settings page has its own live controls. Document shortcuts
+      // must not accidentally act on a hidden note, canvas or map.
+      if self.floatingWorkspace?.isSettingsVisible == true, active === self.window {
+        if event.keyCode == 53, flags.isEmpty {
+          self.floatingWorkspace?.returnFromSettings(); return nil
+        }
+        return event
+      }
       if event.keyCode == 53, flags.isEmpty, self.readingFocus.isActive,
         active.attachedSheet == nil {
         self.leaveReadingFocus()
@@ -435,6 +443,7 @@ extension NotesApp {
 
   @objc func performNoteAction(_ sender: NSMenuItem) {
     guard allowProfileContent() else { return }
+    guard floatingWorkspace?.isSettingsVisible != true || floatingWorkspace?.independentEditorWindow?.isKeyWindow == true else { return }
     guard let id = sender.representedObject as? String,
       let action = noteActions.first(where: { $0.id == id })
     else { return }
