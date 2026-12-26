@@ -61,10 +61,21 @@ jobs:
           if-no-files-found: warn
   macos_navigation:
     name: Native layout and navigation regressions
-    runs-on: macos-26-intel
+    # On the macOS 26 Intel hosted image, independent bare AppKit
+    # NSAlert and NSOpenPanel probes failed even in an active GUI process
+    # (run 52018510779). Keep the complete checks on the supported
+    # Sequoia Intel image, using the same Xcode as local release QA.
+    runs-on: macos-15-intel
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7.0.1
+      - name: Record native runner and compiler
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
       - name: Current release – library, windows, graph and controls
         run: bash scripts/test-current-release.sh navigation
       - name: Upload native navigation diagnostics
@@ -86,10 +97,21 @@ jobs:
           if-no-files-found: warn
   macos_settings:
     name: Native settings and private profile acceptance
-    runs-on: macos-26-intel
+    # On the macOS 26 Intel hosted image, independent bare AppKit
+    # NSAlert and NSOpenPanel probes failed even in an active GUI process
+    # (run 52018510779). Keep the complete checks on the supported
+    # Sequoia Intel image, using the same Xcode as local release QA.
+    runs-on: macos-15-intel
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7.0.1
+      - name: Record native runner and compiler
+        run: |
+          sw_vers
+          uname -m
+          xcodebuild -version
       - name: Current release – data, security, planning, widgets and profile
         run: bash scripts/test-current-release.sh profile
       - name: Upload native profile diagnostics
