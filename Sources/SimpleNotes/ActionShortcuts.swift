@@ -260,7 +260,38 @@ extension NotesApp {
       // must not accidentally act on a hidden note, canvas or map.
       if self.floatingWorkspace?.isSettingsVisible == true, active === self.window {
         if event.keyCode == 53, flags.isEmpty {
-          self.floatingWorkspace?.returnFromSettings(); return nil
+          if self.settingsController?.consumeSettingsSearchEscape() != true {
+            self.floatingWorkspace?.returnFromSettings()
+          }
+          return nil
+        }
+        if flags == [.command], Self.shortcutCharacter(keyCode: UInt32(event.keyCode)) == "f" {
+          self.settingsController?.focusSettingsSearch(); return nil
+        }
+        return event
+      }
+      if self.floatingWorkspace?.isPersonalProfileVisible == true, active === self.window {
+        if flags.isEmpty, event.keyCode == 53 {
+          self.floatingWorkspace?.returnFromPersonalProfile(); return nil
+        }
+        if flags.isEmpty, self.nativeLibraryRowsActive, active.firstResponder === self.outline,
+          event.keyCode == 36 || event.keyCode == 76 {
+          self.openSelection(); return nil
+        }
+        // Keep navigation shortcuts working (including custom layouts), but
+        // don't send Undo/clipboard/zoom/formatting to a hidden live editor.
+        let allowed = ["search", "sidebar", "new", "refresh", "recent", "topic", "dateBoard"]
+        if !flags.intersection([.command, .option, .control]).isEmpty {
+          let character = Self.shortcutCharacter(keyCode: UInt32(event.keyCode))
+          let saved = self.defaults.dictionary(forKey: "actionShortcuts") as? [String: [String: Any]] ?? [:]
+          for action in self.noteActions where allowed.contains(action.id) {
+            let (key, modifiers) = self.actionBinding(action)
+            let code = saved[action.id]?["keyCode"] as? UInt32
+            if !key.isEmpty, modifiers == flags, code.map({ $0 == UInt32(event.keyCode) }) ?? (key == character),
+              let item = self.shortcutMenuItems[action.id] {
+              self.performNoteAction(item); return nil
+            }
+          }
         }
         return event
       }
@@ -447,6 +478,23 @@ extension NotesApp {
     guard let id = sender.representedObject as? String,
       let action = noteActions.first(where: { $0.id == id })
     else { return }
+    if let workspace = floatingWorkspace, workspace.isPersonalProfileVisible,
+      workspace.independentEditorWindow?.isKeyWindow != true {
+      switch id {
+      case "search": workspace.openQuickLibrarySearch(); return
+      case "sidebar": workspace.togglePersonalProfileLibrary(); return
+      case "refresh": refreshLibrary(); return
+      case "topic": addTopic(); return
+      case "recent": nativeLibraryNavigation?.selectScope(.recent); return
+      case "library": openAllNotes(); return
+      case "new", "dateBoard":
+        guard workspace.returnFromPersonalProfile(restoreFocus: false) else { return }
+      case "actions", "rename", "duplicate", "trash", "folder", "reminder", "cancelReminder":
+        guard window.firstResponder === outline,
+          workspace.returnFromPersonalProfile(restoreFocus: false) else { return }
+      default: return
+      }
+    }
     if let workspace = floatingWorkspace, workspace.isFullPlanningVisible {
       if ["editor", "preview", "readingFocus", "noteFind", "new"].contains(id) { showWorkArea() }
       else if action.formatTag != nil || ["save", "rename", "duplicate", "trash", "reminder", "cancelReminder", "noteToDateBoard", "actions", "folder", "noteFindNext", "noteFindPrevious", "zoomIn", "zoomOut", "zoomReset"].contains(id) { return }

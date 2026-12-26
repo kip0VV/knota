@@ -33,6 +33,7 @@ extension NotesApp {
 
   @objc func toggleReadingFocus() {
     guard floatingWorkspace?.isSettingsVisible != true else { return }
+    guard floatingWorkspace?.isPersonalProfileVisible != true else { return }
     guard !isBoardWorkspaceActive, floatingWorkspace?.isFullPlanningVisible != true else { return }
     if readingFocus.isActive { leaveReadingFocus(); return }
     floatingWorkspace?.returnIndependentEditor()

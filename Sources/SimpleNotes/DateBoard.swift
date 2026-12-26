@@ -1019,7 +1019,19 @@ final class DateBoardController: NSWindowController, NSWindowDelegate {
       view.onComplete = { [weak self] in
         guard let self = self else { return }; var updated = self.cards
         guard let i = updated.firstIndex(where: { $0.id == card.id }) else { return }
-        updated[i].completed.toggle(); self.performSave(updated)
+        updated[i].completed.toggle()
+        do {
+          try self.persist(updated)
+          if let profileID = self.app.localProfile?.id, let id = UUID(uuidString: card.id) {
+            do {
+              try ProfileActivityStore(library: self.library, profileID: profileID)
+                .recordTask(id: id, targetKind: .dateCard, completed: updated[i].completed)
+            } catch {
+              self.status.stringValue = "Карточка сохранена, но журнал деятельности недоступен."
+              NotificationCenter.default.post(name: ProfileActivityStore.failed, object: nil)
+            }
+          }
+        } catch { self.status.stringValue = error.localizedDescription }
       }
       view.handle.onMove = { [weak self, weak view] delta in
         guard let self = self, let view = view else { return }
@@ -1305,9 +1317,21 @@ func preparePortablePlanningForProfile(_ root: URL, defaults: UserDefaults) thro
 }
 
 extension NotesApp {
+  /// Resolve the exact living task in the selected authorized library,
+  /// then use the existing hosted/standalone planner route to its day.
+  @discardableResult func openProfileDayTask(_ id: UUID) -> Bool {
+    guard allowProfileContent(), let tasks = try? DateDayPlanStore(defaults: defaults).previewTasks(root),
+      let task = tasks.first(where: { $0.id == id }) else { return false }
+    showDayPlan(day: task.day)
+    guard let model = dateBoardController?.sharedDayPlanController().model,
+      model.containsMaterialTask(id, library: root) else { return false }
+    model.revealProfileTask(id)
+    return true
+  }
   @objc func showDayPlan() { showDayPlan(day: nil) }
   func showDayPlan(day: String?) {
     guard allowProfileContent() else { return }
+    guard floatingWorkspace?.returnFromPersonalProfile(restoreFocus: false) != false else { return }
     if floatingWorkspace?.showStandardPlanning(.today, day: day) == true { return }
     if dateBoardController == nil { dateBoardController = DateBoardController(app: self) }
     dateBoardController?.presentDayPlan(day: day)
@@ -1345,6 +1369,7 @@ extension NotesApp {
   }
   @objc func showDateBoard() {
     guard allowProfileContent() else { return }
+    guard floatingWorkspace?.returnFromPersonalProfile(restoreFocus: false) != false else { return }
     if floatingWorkspace?.showStandardPlanning(.board) == true { return }
     if dateBoardController == nil { dateBoardController = DateBoardController(app: self) }
     dateBoardController?.reloadLibrary()
@@ -1470,8 +1495,10 @@ struct DateDayPlanStore {
   private let readCarryDecisions: (URL) -> [DayPlanCarryDecision]
   private let recordSharedCarry: (DayPlanCarryDecision, URL) throws -> Bool
   private let observed = DayPlanObservedSections()
+  private let activityProfile: UUID?
 
-  init(defaults: UserDefaults, allowLegacyVirtualRoots: Bool = false, readCompletions: @escaping (URL) -> [UUID: WidgetBoardBridge.DayCompletion] =
+  init(defaults: UserDefaults, allowLegacyVirtualRoots: Bool = false, activityProfile: UUID? = nil,
+    readCompletions: @escaping (URL) -> [UUID: WidgetBoardBridge.DayCompletion] =
     WidgetBoardBridge.dayPlanCompletions(library:),
     readCarryDecisions: @escaping (URL) -> [DayPlanCarryDecision] = WidgetBoardBridge.dayPlanCarryDecisions(library:),
     recordSharedCarry: @escaping (DayPlanCarryDecision, URL) throws -> Bool = WidgetBoardBridge.recordDayPlanCarryDecision(_:library:)) {
@@ -1480,6 +1507,7 @@ struct DateDayPlanStore {
     self.readCompletions = readCompletions
     self.readCarryDecisions = readCarryDecisions
     self.recordSharedCarry = recordSharedCarry
+    self.activityProfile = activityProfile
   }
 
   private func key(_ library: URL) -> String { LegacyPlanning.key(library) }
@@ -1638,6 +1666,8 @@ struct DateDayPlanStore {
     try PortablePlanningDocument.validateTasks(tasks)
     let previous = observed.get(key(library))
     let store = try checkedStore(library)
+    var activityTransition: (id: UUID, completed: Bool, date: Date)?
+    var widgetCompletions: [UUID: WidgetBoardBridge.DayCompletion] = [:]
     if let committed = try store.update(defaults: defaults, migrate: true,
       migrationOverlay: { prepareMigration(&$0, hadCarry: $1, library: library) }, { document -> ([DayPlanTask], [DayPlanCarryDecision]) in
       let decisions = try carry(in: document, library: library)
@@ -1649,11 +1679,29 @@ struct DateDayPlanStore {
         throw PortablePlanningStore.conflict
       }
       let merged = mergeRequested(tasks, latest: latest, appCompletion: appCompletion)
+      widgetCompletions = completions
+      if let id = appCompletion, let old = latest.first(where: { $0.id == id }),
+        let now = merged.first(where: { $0.id == id }), old.completed != now.completed {
+        activityTransition = (id, now.completed, Date())
+      }
       document.tasks = merged; document.carry = decisions
       return (merged, decisions)
     }) {
       observed.set(committed.0, for: key(library))
       publishTasks(committed.0, library: library, carry: committed.1)
+      // The portable task update has committed, including any external
+      // widget overlays. Never count an attempted or failed task write.
+      if let profileID = activityProfile {
+        let activity = ProfileActivityStore(library: library, profileID: profileID)
+        do {
+          try activity.ingestWidgetCompletions(widgetCompletions)
+          if let change = activityTransition {
+            try activity.recordTask(id: change.id, completed: change.completed, at: change.date)
+          }
+        } catch {
+          NotificationCenter.default.post(name: ProfileActivityStore.failed, object: nil)
+        }
+      }
       return committed.0
     }
     guard allowLegacyVirtualRoots else { throw PortablePlanningStore.inaccessible }
@@ -1722,7 +1770,16 @@ func ensurePortablePlanningSource(_ source: AttachmentSource, root: URL, default
 }
 
 final class DayPlanModel: ObservableObject {
-  @Published var date = Date()
+  struct ProfileReveal: Equatable { let id: UUID; let token = UUID() }
+  @Published private(set) var profileReveal: ProfileReveal?
+  @Published var date = Date() {
+    didSet { if DateBoardCard.day(oldValue) != day { profileReveal = nil } }
+  }
+  func revealProfileTask(_ id: UUID) {
+    guard let task = tasks.first(where: { $0.id == id }),
+      let selectedDay = DayPlanCalendar.date(for: task.day) else { return }
+    date = selectedDay; profileReveal = ProfileReveal(id: id)
+  }
   @Published var error: String?
   @Published private(set) var ready = false
   @Published private(set) var tasks: [DayPlanTask] = []
@@ -2116,6 +2173,7 @@ private struct DayPlanView: View {
             .font(.subheadline.monospacedDigit().weight(.medium)).foregroundStyle(.secondary)
         }
       }
+      ScrollViewReader { reader in
       ScrollView {
         LazyVStack(alignment: .leading, spacing: ModernSpacing.rowGap) {
           if model.pendingCarryCount > 0 && DayPlanCalendar.calendar.isDateInToday(model.date) {
@@ -2143,6 +2201,13 @@ private struct DayPlanView: View {
                 model.moveUntimed(id, onto: task.id)
               } content: {
                 taskRow(task, reorderable: task.time.isEmpty)
+              }
+              .id(task.id)
+              .overlay {
+                if model.profileReveal?.id == task.id {
+                  RoundedRectangle(cornerRadius: 8).strokeBorder(accent, lineWidth: 1.5)
+                    .allowsHitTesting(false)
+                }
               }
               .contextMenu {
                 Button("Материалы…") { model.showAttachments(for: task) }
@@ -2184,6 +2249,13 @@ private struct DayPlanView: View {
             }
           }
         }
+      }
+      .onChange(of: model.profileReveal) { request in
+        if let request { reader.scrollTo(request.id, anchor: .center) }
+      }
+      .onAppear {
+        if let request = model.profileReveal { reader.scrollTo(request.id, anchor: .center) }
+      }
       }
       if let error = model.error {
         Label(error, systemImage: "exclamationmark.circle")
@@ -2443,7 +2515,7 @@ final class DayPlanWindowController: NSWindowController, NSWindowDelegate {
   private var hostedActive = false
 
   init(app: NotesApp) {
-    let model = DayPlanModel(store: DateDayPlanStore(defaults: app.defaults), library: app.root) { [unowned app] in app.root }
+    let model = DayPlanModel(store: DateDayPlanStore(defaults: app.defaults, activityProfile: app.localProfile?.id), library: app.root) { [unowned app] in app.root }
     self.model = model
     let presentation = DayPlanWorkspacePresentation()
     self.presentation = presentation

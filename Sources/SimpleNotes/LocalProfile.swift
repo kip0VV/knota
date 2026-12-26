@@ -11,6 +11,10 @@ struct LocalProfile: Codable, Equatable {
   var accent: String
   var lockEnabled: Bool
   var autoLockMinutes: Int
+  // Optional, so pre-private-page profile.json decodes without mutating disk.
+  var pagePreferences: ProfilePagePreferences? = nil
+  var page: ProfilePagePreferences { pagePreferences ?? ProfilePagePreferences() }
+  var initials: String { ProfilePagePreferences.initials(for: displayName) }
 
   static let avatars = ["person.crop.circle", "book.closed.fill", "leaf.fill", "moon.stars.fill",
                         "sparkles", "mountain.2.fill", "pawprint.fill", "pencil"]
@@ -29,6 +33,10 @@ struct LocalProfile: Codable, Equatable {
       accent = accent.uppercased()
     } else if !["default", "system", "violet", "blue", "teal", "orange", "pink"].contains(accent) {
       throw LocalProfileError.invalid
+    }
+    if var prefs = pagePreferences {
+      try prefs.normalize(profileID: id)
+      pagePreferences = prefs
     }
   }
 }
@@ -111,7 +119,8 @@ struct LocalProfileStore {
       if let expectedRevision, next.revision != expectedRevision { throw LocalProfileError.conflict }
       let revision = next.revision
       try change(&next)
-      guard next.id == id, revision == next.revision else { throw LocalProfileError.invalid }
+      guard next.id == id, revision == next.revision,
+        next.page.photoID == current?.page.photoID else { throw LocalProfileError.invalid }
       try next.normalize()
       guard next != current else { return next }
       guard next.revision < Int.max else { throw LocalProfileError.invalid }
@@ -120,7 +129,72 @@ struct LocalProfileStore {
     }
   }
 
-  private func mutate(_ operation: (LocalProfile?) throws -> LocalProfile) throws -> LocalProfile {
+  /// Use the same profile revision and validation as the account settings.
+  /// The managed photo's UUID and metadata are committed together; the draft
+  /// never writes an original/temporary image.
+  @discardableResult func savePage(_ draft: ProfilePageDraft) throws -> LocalProfile {
+    let replacement: Data?
+    switch draft.photoChange {
+    case let .replace(data):
+      // Canonicalize again at the trust boundary: no arbitrary file or EXIF
+      // payload reaches managed storage, even if a caller skipped its preview.
+      replacement = try ProfileAvatarPhoto.crop(data, zoom: 1)
+    case .keep, .remove: replacement = nil
+    }
+    return try mutate(replacingPhoto: replacement) { current in
+      var next = try validatedDraft(draft, current: current)
+      guard next != current else { return next }
+      guard next.revision < Int.max else { throw LocalProfileError.invalid }
+      next.revision += 1
+      return next
+    }
+  }
+
+  /// Preflight the same identity and appearance validation before a profile
+  /// editor assigns IDs to previously unidentified selected documents.
+  func validatePageDraft(_ draft: ProfilePageDraft, materialCount: Int) throws {
+    guard materialCount <= ProfilePagePreferences.maximumMaterials else { throw LocalProfileError.invalid }
+    _ = try validatedDraft(draft, current: load())
+    if case let .replace(data) = draft.photoChange { try ProfileAvatarPhoto.validateManaged(data) }
+  }
+
+  private func validatedDraft(_ draft: ProfilePageDraft, current: LocalProfile?) throws -> LocalProfile {
+    guard var next = current, next.id == draft.id else { throw LocalProfileError.noProfile }
+    guard next.revision == draft.baseRevision else { throw LocalProfileError.conflict }
+    var prefs = draft.preferences
+    switch draft.photoChange {
+    case .keep: prefs.photoID = next.page.photoID
+    case .remove:
+      prefs.photoID = nil
+      if prefs.avatarMode == .photo { prefs.avatarMode = .initials }
+    case .replace: prefs.photoID = UUID()
+    }
+    next.displayName = draft.displayName
+    next.avatar = draft.avatar
+    next.pagePreferences = prefs
+    try next.normalize()
+    return next
+  }
+
+  private static func avatarFile(_ id: UUID) -> String { "avatar-" + id.uuidString + ".jpg" }
+
+  func photoData(for profile: LocalProfile) throws -> Data? {
+    guard let photoID = profile.page.photoID else { return nil }
+    return try withDirectory(create: false) { fd in
+      guard let fd else { throw LocalProfileError.noProfile }
+      return try Self.lock(fd, name: "profile.lock") {
+        guard let raw = try Self.read(fd, name: "profile.json") else { throw LocalProfileError.noProfile }
+        let current = try decode(raw)
+        guard current.id == profile.id, current.page.photoID == photoID else { throw LocalProfileError.conflict }
+        guard let data = try Self.read(fd, name: Self.avatarFile(photoID),
+          maxBytes: ProfileAvatarPhoto.maximumStoredBytes) else { throw LocalProfileError.inaccessible }
+        try ProfileAvatarPhoto.validateManaged(data)
+        return data
+      }
+    }
+  }
+
+  private func mutate(replacingPhoto: Data? = nil, _ operation: (LocalProfile?) throws -> LocalProfile) throws -> LocalProfile {
     let (result, changed) = try withDirectory(create: true) { fd -> (LocalProfile, Bool) in
       guard let fd else { throw LocalProfileError.inaccessible }
       return try Self.lock(fd, name: "profile.lock") {
@@ -129,8 +203,34 @@ struct LocalProfileStore {
         let result = try operation(current)
         if result == current { return (result, false) }
         let data = try Self.encode(result)
+        guard data.count <= 64 * 1024 else { throw LocalProfileError.invalid }
+        guard try Self.read(fd, name: "profile.json") == bytes else { throw LocalProfileError.conflict }
+        let previousPhoto = current?.page.photoID
+        let photo = result.page.photoID
+        var staged: String?
+        var committed = false
+        defer { if !committed, let staged { _ = unlinkat(fd, staged, 0) } }
+        if let photo, photo != previousPhoto {
+          guard let replacingPhoto else { throw LocalProfileError.invalid }
+          try ProfileAvatarPhoto.validateManaged(replacingPhoto)
+          let name = Self.avatarFile(photo)
+          try Self.write(fd, name: name, data: replacingPhoto, exclusive: true)
+          staged = name
+        }
+        // Recheck after a potentially slow photo write too.
         guard try Self.read(fd, name: "profile.json") == bytes else { throw LocalProfileError.conflict }
         try Self.write(fd, name: "profile.json", data: data, exclusive: bytes == nil)
+        committed = true
+        // Discard only managed avatar copies. A prior interrupted save may
+        // have left a UUID-named copy; never delete the live reference.
+        if replacingPhoto != nil || previousPhoto != photo {
+          let files = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+          for name in files where name.hasPrefix("avatar-") && name.hasSuffix(".jpg") {
+            guard let id = UUID(uuidString: String(name.dropFirst(7).dropLast(4))), id != photo,
+              name == Self.avatarFile(id) else { continue }
+            _ = unlinkat(fd, name, 0)
+          }
+        }
         return (result, true)
       }
     }

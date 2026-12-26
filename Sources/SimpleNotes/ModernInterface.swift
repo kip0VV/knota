@@ -175,6 +175,9 @@ final class ModernButton: NSButton {
   enum Role { case plain, muted, secondary, primary, danger, menu }
   var role = Role.plain { didSet { needsDisplay = true } }
   var showsSelection = false { didSet { needsDisplay = true } }
+  // Settings navigation is a structural selection, not an accent action.
+  // Opt in per control; all other buttons preserve their existing state styling.
+  var usesNeutralSelection = false { didSet { needsDisplay = true } }
   var compactTitlebar = false { didSet { invalidateIntrinsicContentSize(); needsDisplay = true } }
   var iconTintOverride: NSColor? { didSet { needsDisplay = true } }
   private var hovering = false
@@ -312,6 +315,10 @@ final class ModernButton: NSButton {
       // Brighten rather than darken the fill: the dark label keeps its AA contrast.
       background = look.accent.blended(withFraction: pressed ? 0.18 : hover ? 0.09 : 0,
         of: .white) ?? look.accent
+    } else if selected && usesNeutralSelection {
+      let opacity = look.modeSelected.alphaComponent + (pressed ? 0.08 : hover ? 0.04 : 0)
+      background = look.modeSelected.withAlphaComponent(
+        isActiveWindow ? min(1, opacity) : max(0.06, look.modeSelected.alphaComponent - 0.03))
     } else if selected || role == .primary {
       background = isEnabled && isActiveWindow ? look.accent.withAlphaComponent(0.15) : look.modeSelected
       if isEnabled && (hover || pressed) {

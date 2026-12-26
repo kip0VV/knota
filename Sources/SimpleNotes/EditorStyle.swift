@@ -141,10 +141,12 @@ extension NotesApp {
     applyNoteContentWidth()
     lastPreviewPayload = nil
     if mode.selectedSegment == 1 { renderMarkdown() }
+    settingsController?.refreshEditorPresentation()
   }
   @objc func chooseEditorFont() {
     NSFontManager.shared.target = self
-    NSFontManager.shared.setSelectedFont(editor.font ?? .systemFont(ofSize: 16), isMultiple: false)
+    let baseFont = editorStyle.flatMap { NSFont(name: $0.fontName, size: $0.fontSize) } ?? .systemFont(ofSize: 16)
+    NSFontManager.shared.setSelectedFont(baseFont, isMultiple: false)
     NSFontManager.shared.orderFrontFontPanel(nil)
   }
   @objc func changeFont(_ sender: NSFontManager) {

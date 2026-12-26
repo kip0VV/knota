@@ -131,6 +131,7 @@ extension NotesApp {
 
   @discardableResult func openGraphDocument(_ id: UUID, library: URL) -> Bool {
     guard root == library, !isMapNavigation else { return false }
+    guard floatingWorkspace?.returnFromPersonalProfile(restoreFocus: false) != false else { return false }
     mapNavigationControlsEnabled = true
     let previous = mapNavigationEntry()
     let reading = mode.selectedSegment == 1

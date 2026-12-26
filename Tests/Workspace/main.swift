@@ -823,7 +823,7 @@ check(ws.viewMenu.items.filter { $0.representedObject as? String != nil }.count 
 let settings = NotesSettingsController(app: notes); notes.settingsController = settings; settings.refresh()
 let tabs = settings.workspaceTabs!.tabViewItems.compactMap { $0.identifier as? String }
 check(!tabs.contains("Боковое меню") && !tabs.contains("Панели"), "Legacy sidebar and standalone Panels tabs removed")
-check(tabs == ["Общие","Редактор","Планирование","Интеграции","Горячие клавиши","Экспорт PDF"],
+check(tabs == ["Общие","Оформление","Редактор","Библиотека","Рабочее пространство","Планирование","Интеграции","Горячие клавиши","Экспорт PDF","Профиль"],
       "Every other settings category remains accessible in coherent order")
 check(settings.theme.numberOfItems == 3 && settings.pdfExport.target != nil && settings.calendarIntegration.superview != nil && settings.calendarIntegration.target != nil && settings.widgetEnabled.target != nil, "Calendar setting and widget setting remain accessible and wired")
 check(settings.actionLabels.count == notes.noteActions.count, "All configurable shortcuts preserved")
@@ -1114,13 +1114,13 @@ try snapshot(notes.window.contentView!, "Нативное приложение �
 let settingsOpenFrame=notes.window.frame
 ws.openSettings(); spin()
 check(settings.presentingWindow === notes.window && settings.workspaceSettingsView.window === notes.window &&
-      settings.workspaceTabs?.selectedTabViewItem?.identifier as? String == "Общие" &&
-      notes.window.frame == settingsOpenFrame,"View → Panel settings goes directly to General in the same full main window")
+      settings.workspaceTabs?.selectedTabViewItem?.identifier as? String == "Рабочее пространство" &&
+      notes.window.frame == settingsOpenFrame,"View → Panel settings goes directly to Workspace in the same full main window")
 func settingsDescendants(_ view:NSView)->[NSView]{[view]+view.subviews.flatMap(settingsDescendants)}
 let allSettingsViews=settingsDescendants(settings.workspaceSettingsView)
-let workspaceTitle=allSettingsViews.first{$0.identifier?.rawValue=="settings.workspaceSection"} as? NSTextField
-check(workspaceTitle?.stringValue == "Рабочее пространство" && workspaceTitle?.enclosingScrollView != nil,
-      "Panel settings have a reachable group on the General page")
+let workspaceTitle=allSettingsViews.first{$0.identifier?.rawValue=="settings.workspaceSection"}
+check(workspaceTitle?.enclosingScrollView != nil && settings.workspaceTabs?.selectedTabViewItem?.label == "Рабочее пространство",
+      "Panel settings have a reachable dedicated Workspace page")
 if let workspaceTitle,let scroll=workspaceTitle.enclosingScrollView,let document=scroll.documentView {
   check(scroll.documentVisibleRect.intersects(workspaceTitle.convert(workspaceTitle.bounds,to:document)),
         "View-menu shortcut scrolls to the migrated panel group")
@@ -1133,9 +1133,9 @@ for (id,title) in ws.panelChoices+[("lock","Закрепить располож�
 guard let layouts=allSettingsViews.compactMap({$0 as? ModernPopUpButton}).first(where:{$0.accessibilityLabel()=="Мои раскладки"}) else {
   fatalError("Missing relocated named layout picker")
 }
-for title in ["Сохранить текущую…","Применить","Удалить","Сбросить расположение"] {
+for title in ["Сохранить текущую…","Применить","Переименовать…","Удалить…","Вернуть стандартное"] {
   let command=allSettingsViews.compactMap{$0 as? NSButton}.first{$0.title==title}
-  check(command?.target === ws && command?.action != nil && (title != "Применить" && title != "Удалить" || command?.isEnabled == layouts.isEnabled),
+  check(command?.target === ws && command?.action != nil && (title != "Применить" && title != "Удалить…" && title != "Переименовать…" || command?.isEnabled == layouts.isEnabled),
         "Existing layout command remains wired: "+title)
 }
 try snapshot(settings.workspaceSettingsView, "Нативное приложение — настройки панелей.png")

@@ -245,8 +245,17 @@ check(find("librarySearchField",main)==nil,"Standard library does not retain the
 check(libraryBounds.allSatisfy{ws.sidebar.bounds.contains($0) && abs($0.midY-libraryBounds[0].midY)<1} &&
   zip(libraryBounds,libraryBounds.dropFirst()).allSatisfy{left,right in left.maxX <= right.minX+1},
   "Scope, New, Sort/actions and Search share one row and distinct hit targets")
-check(libraryHeader.dropFirst().allSatisfy{$0.image != nil && $0.imagePosition == .imageOnly && $0.isEnabled &&
-  !($0.accessibilityLabel() ?? "").isEmpty},"Three compact icon commands have accessible names and targets")
+for button in libraryHeader.dropFirst() {
+  let label=button.accessibilityLabel() ?? "", tooltip=button.toolTip ?? ""
+  let action=button.action.map{NSStringFromSelector($0)} ?? "nil"
+  print("LIBRARY HEADER",button.identifier?.rawValue ?? "?", "image",button.image != nil,
+    "position",button.imagePosition.rawValue,"enabled",button.isEnabled,"title",button.title,
+    "AX",label,"tooltip",tooltip,"bounds",button.bounds,"target",button.target != nil,"action",action)
+  check(button.image != nil && button.imagePosition == .imageOnly && button.isEnabled && button.title.isEmpty &&
+    !label.isEmpty && !tooltip.isEmpty && button.target != nil && button.action != nil &&
+    button.bounds.width>=ModernSpacing.compactControl-1 && button.bounds.height>=ModernSpacing.compactControl-1,
+    "Compact icon command has accessible name and actual target: "+(button.identifier?.rawValue ?? "?"))
+}
 let noteBeforeHeaderSearch=app.currentURL
 let scopeBeforeHeaderSearch=app.nativeLibraryNavigation?.scope
 click("libraryGlobalSearch",main)
@@ -474,8 +483,8 @@ check(ws.isSettingsVisible && settingsWindow===main && settingsRoot.window===mai
       "Normal settings occupies the existing main window, not a second window")
 check(find("noteDocumentTitle",main)==nil && find("libraryScopePicker",main)==nil,
       "Settings replaces the workspace rather than leaving note/library controls visibly behind it")
-check(settingsTabs.tabViewItems.map(\.label)==["Основные","Редактор","Планирование","Виджеты","Горячие клавиши","Экспорт PDF"],
-      "Left settings navigation keeps six sections; no separate Panels")
+check(settingsTabs.tabViewItems.count==10 && Set(settingsTabs.tabViewItems.map(\.label))==Set(["Общие","Внешний вид","Редактор и чтение","Библиотека и хранение","Рабочее пространство","Планирование","Виджеты","Сочетания клавиш","Экспорт","Учётная запись"]),
+      "Left settings navigation contains all ten proposed sections, no legacy Panels")
 for theme in ["dark", "light"] {
   defaults.set(theme, forKey: "appearance"); app.applyTheme(); spin()
   click("settings.section.Интеграции",main); spin()
@@ -498,12 +507,16 @@ for theme in ["dark", "light"] {
     check(settingsTabs.selectedTabViewItem===tab && settingsRoot.bounds.size == originalSize && (tab.view?.bounds.height ?? 0) >= 480,
           "Real left-navigation page remains aligned: " + tab.label)
   }
+  click("settings.section.Рабочее пространство",main)
+  let workspacePage=views(settingsTabs.selectedTabViewItem!.view!)
+  check(["sidebar","editor","folders","info","today","board","reminders","fullTools","lock"].allSatisfy { id in
+      workspacePage.contains{($0 as? NSSwitch)?.identifier?.rawValue==id}
+    },"All former Panels controls are preserved in actual Workspace content")
+  try capture(main,"settings-workspace-\(theme).png")
   click("settings.section.Общие",main)
   let general=views(settingsTabs.selectedTabViewItem!.view!)
-  check(general.contains{$0.identifier?.rawValue=="settings.workspaceSection"} &&
-    ["sidebar","editor","folders","info","today","board","reminders","fullTools","lock"].allSatisfy { id in
-      general.contains{($0 as? NSSwitch)?.identifier?.rawValue==id}
-    },"All former Panels controls are preserved in actual General content")
+  check(!general.contains{($0 as? NSSwitch)?.identifier?.rawValue=="sidebar"},
+    "General no longer contains the long panel visibility list")
   try capture(main,"settings-general-\(theme).png")
 }
 click("settings.returnToApp",main)

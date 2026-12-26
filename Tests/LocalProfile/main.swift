@@ -1,5 +1,8 @@
 import Foundation
 import Darwin
+import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
 
 let fm = FileManager.default
 let args = CommandLine.arguments
@@ -142,5 +145,114 @@ func test() throws {
   try fails("corrupt profile does not silently reset") { try store.create(displayName:"Reset") }
   try ok("corrupt profile bytes unchanged",try Data(contentsOf:profileURL) == Data("corrupt".utf8))
 }
-do { try test(); print("LOCAL PROFILE PASS \(checks)") }
+func testProfilePage() throws {
+  let t = try dir(fm.temporaryDirectory, "knota-profile-page-test-" + UUID().uuidString)
+  defer { try? fm.removeItem(at: t) }
+  let store = LocalProfileStore(directory: t.appendingPathComponent("SyntheticProfile"))
+  let original = try store.create(displayName: "Первый Профиль")
+  let metadata = store.directory.appendingPathComponent("profile.json")
+  let originalBytes = try Data(contentsOf: metadata)
+  try ok("old JSON remains valid without page key", original.pagePreferences == nil &&
+    original.page.visibleBlocks == ProfilePageBlock.allCases && original.initials == "ПП" &&
+    (try store.load()) == original)
+  let root = try dir(t,"Library")
+  let doc = root.appendingPathComponent("Synthetic.md")
+  let noteID = UUID(), source = "Синтетическая заметка\n"
+  try put(doc,source)
+  let binding = try store.attach(library:root,profileID:original.id, confirmed:true)
+  let scope = try store.pageLibraryScope(library:root, profileID:original.id)
+  let note = ProfileMaterialReference(libraryScope:scope,kind:.note,id:noteID)
+  let map = ProfileMaterialReference(libraryScope:scope,kind:.map,id:UUID())
+  let copy = t.appendingPathComponent("Copied Library")
+  try fm.copyItem(at:root,to:copy)
+  let copyScope = try store.pageLibraryScope(library:copy,profileID:original.id)
+  try ok("physical copy differs despite same portable collection ID", scope.libraryID == binding.libraryID && copyScope.libraryID == scope.libraryID && copyScope != scope)
+  let copiedNote = ProfileMaterialReference(libraryScope:copyScope,kind:.note,id:noteID)
+  var draft = ProfilePageDraft(profile:original)
+  draft.displayName = " Новый Профиль "
+  draft.preferences.bio = " Локальная подпись "
+  draft.preferences.period = .month
+  draft.preferences.avatarMode = .initials
+  draft.preferences.avatarColor = "#abcdef"
+  draft.preferences.avatarShape = .roundedSquare
+  draft.preferences.visibleBlocks = [.overview,.materials,.completed]
+  try draft.preferences.addMaterial(note)
+  try draft.preferences.addMaterial(copiedNote)
+  try draft.preferences.addMaterial(map)
+  try draft.preferences.addMaterial(note)
+  try draft.preferences.reorderMaterials(in:scope,to:[map,note])
+  try ok("draft reorder preserves unrelated scope and deduplicates", draft.preferences.materials == [map,copiedNote,note])
+  try fails("incomplete reorder rejected") { try draft.preferences.reorderMaterials(in:scope,to:[note]) }
+  try ok("draft edits and cancel do not write profile", try Data(contentsOf:metadata) == originalBytes)
+  let edited = try store.savePage(draft)
+  try ok("identity page saved in same record", edited.id == original.id && edited.revision == original.revision+1 &&
+    edited.accent == original.accent && edited.lockEnabled == original.lockEnabled && edited.displayName == "Новый Профиль" &&
+    edited.page.bio == "Локальная подпись" && edited.page.avatarColor == "#ABCDEF" &&
+    edited.page.avatarMode == .initials && edited.page.avatarShape == .roundedSquare &&
+    edited.page.period == .month && (try store.load()) == edited)
+  try ok("current scope excludes copied note", edited.page.materials(in:scope) == [map,note] &&
+    edited.page.materials(in:copyScope) == [copiedNote])
+  try ok("curation does not edit original document or owner",try Data(contentsOf:doc) == Data(source.utf8) &&
+    (try store.binding(at:root,profileID:original.id)) == .owned(binding))
+  try fails("stale draft cannot replace settings or curated list") { try store.savePage(draft) }
+  let relocated = t.appendingPathComponent("Relocated Library")
+  try fm.moveItem(at:root,to:relocated)
+  let relocatedScope = try store.pageLibraryScope(library:relocated,profileID:original.id)
+  try ok("library same-volume move preserves material references", relocatedScope == scope && edited.page.materials(in:relocatedScope) == [map,note])
+  var removal = ProfilePageDraft(profile:edited)
+  removal.preferences.removeMaterial(map)
+  let reduced = try store.savePage(removal)
+  try ok("removing curation leaves file and other scope", reduced.page.materials == [copiedNote,note] &&
+    fm.fileExists(atPath:relocated.appendingPathComponent("Synthetic.md").path))
+  var invalid = ProfilePageDraft(profile:reduced)
+  invalid.preferences.bio = String(repeating:"я",count:ProfilePagePreferences.maximumBioLength+1)
+  try fails("bio validation is shared") { try store.savePage(invalid) }
+  invalid.preferences.bio = "test"; invalid.preferences.visibleBlocks = [.overview,.overview]
+  try fails("duplicate page blocks not saved") { try store.savePage(invalid) }
+  try ok("failed page writes preserve current profile",try store.load() == reduced)
+
+  // Synthetic 800x400 photograph, no personal image or file access.
+  guard let ctx=CGContext(data:nil,width:800,height:400,bitsPerComponent:8,bytesPerRow:0,
+    space:CGColorSpaceCreateDeviceRGB(),bitmapInfo:CGImageAlphaInfo.noneSkipLast.rawValue)
+    else { throw Check(message:"fixture context") }
+  ctx.setFillColor(red:1,green:0,blue:0,alpha:1); ctx.fill(CGRect(x:0,y:0,width:400,height:400))
+  ctx.setFillColor(red:0,green:0,blue:1,alpha:1); ctx.fill(CGRect(x:400,y:0,width:400,height:400))
+  let photoURL = t.appendingPathComponent("Synthetic photograph.png")
+  guard let image=ctx.makeImage(),let dest=CGImageDestinationCreateWithURL(photoURL as CFURL,UTType.png.identifier as CFString,1,nil)
+    else { throw Check(message:"fixture image") }
+  CGImageDestinationAddImage(dest,image,nil)
+  guard CGImageDestinationFinalize(dest) else { throw Check(message:"fixture image write") }
+  let prepared=try ProfileAvatarPhoto.prepare(url:photoURL)
+  let left=try ProfileAvatarPhoto.crop(prepared,zoom:1,offsetX:-1)
+  let right=try ProfileAvatarPhoto.crop(prepared,zoom:2,offsetX:1)
+  try ProfileAvatarPhoto.validateManaged(left); try ProfileAvatarPhoto.validateManaged(right)
+  try ok("crop scales and offsets create distinct square images", left != right)
+  try fails("unsupported photo rejected") { _ = try ProfileAvatarPhoto.crop(Data("not an image".utf8),zoom:1) }
+  try fails("invalid photo offset rejected") { _ = try ProfileAvatarPhoto.crop(prepared,zoom:Double.nan) }
+  func avatarFiles() throws -> [String] {
+    try fm.contentsOfDirectory(atPath:store.directory.path).filter { $0.hasPrefix("avatar-") }
+  }
+  var photoDraft=ProfilePageDraft(profile:reduced)
+  photoDraft.preferences.avatarMode = .photo; photoDraft.photoChange = .replace(left)
+  try ok("local photo preview has no managed file", try avatarFiles().isEmpty && store.load()==reduced)
+  let withPhoto=try store.savePage(photoDraft)
+  guard let first=withPhoto.page.photoID else { throw Check(message:"photo id") }
+  try ok("managed photo saved and reloadable",try avatarFiles().count==1 &&
+    store.photoData(for:withPhoto) != nil && store.load()==withPhoto)
+  var replace=ProfilePageDraft(profile:withPhoto); replace.photoChange = .replace(right)
+  let replaced=try store.savePage(replace)
+  try ok("replace removes prior managed copy", replaced.page.photoID != first && (try avatarFiles().count)==1 &&
+    !fm.fileExists(atPath:store.directory.appendingPathComponent("avatar-\(first.uuidString).jpg").path))
+  let persisted=try store.update(id:replaced.id) { $0.accent="teal" }
+  try ok("existing account changes preserve page/photo", persisted.page == replaced.page && (try store.photoData(for:persisted)) != nil)
+  var stale=ProfilePageDraft(profile:replaced); stale.photoChange = .remove
+  try fails("stale photo removal rejected") { try store.savePage(stale) }
+  try ok("stale removal leaves image",try avatarFiles().count==1)
+  var noPhoto=ProfilePageDraft(profile:persisted); noPhoto.photoChange = .remove
+  let cleared=try store.savePage(noPhoto)
+  try ok("photo removal restores initials and cleans managed copy", cleared.page.avatarMode == .initials &&
+    cleared.page.photoID == nil && (try avatarFiles().isEmpty) && (try store.photoData(for:cleared))==nil)
+  try ok("source photo remains untouched",fm.fileExists(atPath:photoURL.path))
+}
+do { try test(); try testProfilePage(); print("LOCAL PROFILE PASS \(checks)") }
 catch { fputs("FAIL \(error)\n",stderr); exit(1) }

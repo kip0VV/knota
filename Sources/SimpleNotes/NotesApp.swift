@@ -13,6 +13,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
   var profileStore: LocalProfileStore?
   var profileAuthenticationOverride: ProfileSecurityAuthenticating?
   var localProfile: LocalProfile?
+  var profileFooterAvatarCache: (id: UUID, revision: Int, image: NSImage)?
   var profileSecurity: ProfileSecurityController?
   var profileAccessBlocked = false
   var profileSetupBusy = false
@@ -707,6 +708,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
     guard FileManager.default.fileExists(atPath: nextRoot.path, isDirectory: &isDirectory),
       isDirectory.boolValue else { return false }
     guard nextRoot != oldRoot else { return true }
+    guard floatingWorkspace?.returnFromPersonalProfile(restoreFocus: false, whileSettings: true) != false else { return false }
     guard authorizeLibraryForProfile(nextRoot) else { return false }
     floatingWorkspace?.returnIndependentEditor()
     root = nextRoot
@@ -841,7 +843,8 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
   func handleHover(_ point: NSPoint, in outer: NSView) {
     // The full canvas shares the window edge with the library hot zone.
     // While drawing, keep the library under explicit user control.
-    guard floatingWorkspace?.isSettingsVisible != true, floatingWorkspace?.canvasBoard == nil,
+    guard floatingWorkspace?.isSettingsVisible != true, floatingWorkspace?.isPersonalProfileVisible != true,
+      floatingWorkspace?.canvasBoard == nil,
       floatingWorkspace?.standardLayout != true else { cancelSidebarHover(); return }
     guard !sidebarResizeActive, floatingWorkspace?.groupedPanels.contains("sidebar") != true else { return }
     guard !quickMode, !readingFocus.isActive, !menuTracking, Date() >= suppressHoverUntil else { return }
@@ -901,6 +904,9 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
   }
 
   @objc func toggleMenu() {
+    if floatingWorkspace?.isPersonalProfileVisible == true {
+      floatingWorkspace?.togglePersonalProfileLibrary(); return
+    }
     if !menuVisible { manualRevealUntil = Date().addingTimeInterval(2) }
     setMenuVisible(!menuVisible, animated: true)
   }
@@ -925,6 +931,30 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
     controller.refresh()
     controller.showWindow(nil)
     controller.window?.makeKeyAndOrderFront(nil)
+  }
+  @objc func showPersonalProfile() {
+    guard allowProfileContent(), !profileSetupBusy else { return }
+    // Initial profile creation still uses the explicit library-attachment
+    // setup. It is not the normal presentation of an existing profile.
+    guard localProfile != nil else {
+      if canCreateLocalProfile { openLocalProfileEditor() }
+      return
+    }
+    guard !quickMode, let workspace = floatingWorkspace else {
+      showError("Открой обычное окно knota, чтобы перейти к профилю."); return
+    }
+    if let page = workspace.personalProfilePage { _ = workspace.presentPersonalProfile(page); return }
+    if let page = makePersonalProfilePage() { _ = workspace.presentPersonalProfile(page) }
+  }
+  @objc func editPersonalProfile() {
+    guard allowProfileContent() else { return }
+    showPersonalProfile()
+    floatingWorkspace?.personalProfilePage?.beginEditing()
+  }
+  @objc func openPersonalProfileAccount() {
+    guard allowProfileContent() else { return }
+    showSettings()
+    settingsController?.showAccountSettings()
   }
   @objc func toggleDate() {
     defaults.set(!showDates, forKey: "showDates")
@@ -970,6 +1000,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
     // layout. Reflow it only once when returning to the document surface.
     guard floatingWorkspace?.isSettingsVisible != true else { return }
     floatingWorkspace?.layout()
+    guard floatingWorkspace?.isPersonalProfileVisible != true else { return }
     guard floatingWorkspace?.standardLayout != true else { return }
     guard !quickMode, !readingFocus.isActive, sidebarWidth != nil, headerHeight != nil else { return }
     setMenuVisible(menuVisible)
@@ -985,7 +1016,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
     let settings = appMenu.addItem(
       withTitle: "Настройки…", action: #selector(showSettings), keyEquivalent: ",")
     settings.target = self
-    let profileItem = appMenu.addItem(withTitle: "Локальный профиль…", action: #selector(openLocalProfileEditor), keyEquivalent: "")
+    let profileItem = appMenu.addItem(withTitle: "Мой профиль", action: #selector(showPersonalProfile), keyEquivalent: "")
     profileItem.target = self
     appMenu.addItem(.separator())
     appMenu.addItem(
@@ -1294,6 +1325,14 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
     let bodyWithHeader =
       preservePlainText
       ? body : "\(title)\n\(date)\nТема — \(topic.isEmpty ? "Без папки" : topic)\n\n\(body)"
+    // Only successful, non-empty authored text saves participate in the private
+    // profile journal. Merely opening/importing/renaming a file never does.
+    let activityProfileID = localProfile?.id
+    let previousBody = currentURL.flatMap { url in loadedContent.map { NoteVersion.read($0, url: url).body } }
+    let bodyHasMeaning = !body.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    let activityEligible = activityProfileID != nil && !boardOnly &&
+      ((currentURL == nil && bodyHasMeaning) || (currentURL != nil && previousBody != nil &&
+        previousBody?.trimmingCharacters(in: .whitespacesAndNewlines) != body.trimmingCharacters(in: .whitespacesAndNewlines)))
     let content: String
     do {
       // If the original is malformed it remains editable verbatim, but
@@ -1302,9 +1341,18 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
       if boardOnly {
         let identity = try NoteLinkIdentity.read(from: loadedContent ?? "") ?? UUID()
         content = try NoteLinkIdentity.attachBoard(identity, to: bodyWithHeader)
-      } else if let identity = try? NoteLinkIdentity.read(from: loadedContent ?? "") {
-        content = try NoteLinkIdentity.attach(identity, to: bodyWithHeader)
-      } else { content = bodyWithHeader }
+      } else {
+        // A pre-existing malformed/conflicting marker is not repaired implicitly.
+        // Allocate an ID in the very same write only for an authored activity.
+        let original = loadedContent ?? ""
+        do {
+          if let identity = try NoteLinkIdentity.read(from: original) {
+            content = try NoteLinkIdentity.attach(identity, to: bodyWithHeader)
+          } else if activityEligible {
+            content = try NoteLinkIdentity.attach(UUID(), to: bodyWithHeader)
+          } else { content = bodyWithHeader }
+        } catch { content = bodyWithHeader }
+      }
     } catch { showError(error.localizedDescription); return false }
     let oldURL = currentURL, baseline = loadedContent, directory = root
     let oldFileIdentity = oldURL.flatMap {
@@ -1313,6 +1361,9 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
     let newBoardCanvasID: UUID? = boardOnly && oldURL == nil ? UUID() : nil
     let originalTitle = titleField.stringValue
     var versionWarning: String?
+    var activityWarning: String?
+    let candidateActivityID = activityEligible ? (try? NoteLinkIdentity.read(from: content)) : nil
+    let activityID = candidateActivityID.flatMap { noteLinkGraph?.ambiguousIDs.contains($0) == true ? nil : $0 }
     let write = { () throws -> URL in
       if let oldURL = oldURL {
         guard try String(contentsOf: oldURL, encoding: .utf8) == baseline else {
@@ -1361,6 +1412,12 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
         }
         try history.record(NoteVersion(title: title, body: body), for: destination)
       } catch { versionWarning = error.localizedDescription }
+      if let activityProfileID, let activityID {
+        do {
+          try ProfileActivityStore(library: directory, profileID: activityProfileID)
+            .recordNote(id: activityID, created: oldURL == nil, at: Date())
+        } catch { activityWarning = error.localizedDescription }
+      }
       return destination
     }
     func finish(_ result: Result<URL, Error>) -> Bool {
@@ -1407,6 +1464,11 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
         showSaveFeedback(for: destination)
         if let warning = versionWarning {
           status.stringValue = "Заметка сохранена, но история недоступна: " + warning
+        }
+        if let warning = activityWarning {
+          status.stringValue = "Заметка сохранена, но учёт деятельности недоступен"
+          status.toolTip = warning
+          NotificationCenter.default.post(name: ProfileActivityStore.failed, object: nil)
         }
         if mode.selectedSegment == 1 { renderMarkdown() }
         refreshCalendarControls()
@@ -3254,6 +3316,9 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
   }
   func openNote(_ url: URL) {
     guard allowProfileContent() else { return }
+    guard floatingWorkspace?.returnFromPersonalProfile(restoreFocus: false) != false else {
+      synchronizeLibrarySelection(); return
+    }
     let previousMapEntry = !isMapNavigation ? mapNavigationEntry() : nil
     defer {
       synchronizeLibrarySelection()
@@ -3373,6 +3438,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
   }
   @objc func newNote() {
     guard allowProfileContent() else { return }
+    guard floatingWorkspace?.returnFromPersonalProfile(restoreFocus: false) != false else { return }
     if !quickMode && nativeLibraryNavigation?.scope == .boards {
       _ = createBoardNote(); return
     }
@@ -3391,6 +3457,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
   /// allocates an invisible drawing or mutates a previously authored note.
   @objc @discardableResult func createBoardNote() -> Bool {
     guard allowProfileContent() else { return false }
+    guard floatingWorkspace?.returnFromPersonalProfile(restoreFocus: false) != false else { return false }
     if quickMode { expandQuickNote() }
     guard canLeaveNote() else { return false }
     showWorkArea()
@@ -3487,6 +3554,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
     guard allowProfileContent() else { return }
     guard startupComplete, let home = homeView, let host = workspaceContentView ?? window.contentView else { return }
     floatingWorkspace?.returnFromSettings(restoreFocus: false)
+    guard floatingWorkspace?.returnFromPersonalProfile(restoreFocus: false) != false else { return }
     if quickMode { expandQuickNoteImmediately() }
     guard !quickMode else { return }
     if !isHomeVisible {
@@ -3521,6 +3589,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
   func showWorkArea() {
     guard allowProfileContent() else { return }
     floatingWorkspace?.returnFromSettings(restoreFocus: false)
+    guard floatingWorkspace?.returnFromPersonalProfile(restoreFocus: false) != false else { return }
     floatingWorkspace?.leaveFullPlanning()
     guard isHomeVisible else { refreshHomeTitlebar(); return }
     isHomeVisible = false
@@ -3812,7 +3881,7 @@ final class NotesApp: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTextV
     if quickMode { expandQuickNoteImmediately() }
     showWindow()
     openNote(target)
-    return currentURL?.standardizedFileURL == target && !isHomeVisible
+    return currentURL?.standardizedFileURL == target && !isHomeVisible && floatingWorkspace?.isPersonalProfileVisible != true
   }
 
   private func addContextGraphMenu(for url: URL, to menu: NSMenu) {

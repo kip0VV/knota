@@ -119,7 +119,7 @@ final class NativeLibraryNavigation: NSView, NSOutlineViewDataSource, NSOutlineV
     profileButton.setAccessibilityLabel("Профиль: " + profile.name)
     profileButton.isHidden = libraryDragActive
   }
-  @objc private func profileSettings() { app.openLocalProfileEditor() }
+  @objc private func profileSettings() { app.showPersonalProfile() }
   @objc private func profileAppearance() { app.openPersonalizationSettings() }
   @objc private func profileHelp() { app.openAppHelp() }
   @objc private func profileTrash() { app.showProfileTrash() }
@@ -130,7 +130,7 @@ final class NativeLibraryNavigation: NSView, NSOutlineViewDataSource, NSOutlineV
     }
     let menu = NSMenu(title: "Профиль")
     for item in [
-      command("Профиль…", action: #selector(profileSettings), target: self, image: "person.crop.circle"),
+      command("Мой профиль", action: #selector(profileSettings), target: self, image: "person.crop.circle"),
       command("Персонализация…", action: #selector(profileAppearance), target: self, image: "paintpalette"),
       command("Настройки…", action: #selector(NotesApp.showSettings), target: app, image: "gearshape"),
       .separator(),
@@ -269,14 +269,40 @@ final class NativeLibraryNavigation: NSView, NSOutlineViewDataSource, NSOutlineV
       child.removeFromSuperview()
     }
     for child in retained { child.isHidden = false }
+    func headerSymbol(_ name: String, label: String, pointSize: CGFloat = 13) -> NSImage {
+      if let native = NSImage(systemSymbolName: name, accessibilityDescription: label) {
+        return native.withSymbolConfiguration(.init(pointSize: pointSize, weight: .regular)) ?? native
+      }
+      // The three real header actions remain recognisable even on a runner or
+      // macOS symbol catalogue without a particular SF Symbol. No text fallback.
+      let image = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { _ in
+        let p = NSBezierPath(); p.lineWidth = 1.4; p.lineCapStyle = .round; p.lineJoinStyle = .round
+        func segment(_ x1: CGFloat, _ y1: CGFloat, _ x2: CGFloat, _ y2: CGFloat) {
+          p.move(to: NSPoint(x:x1,y:y1));p.line(to:NSPoint(x:x2,y:y2))
+        }
+        switch name {
+        case "plus": segment(3,8,13,8);segment(8,3,8,13)
+        case "line.3.horizontal.decrease": segment(2,12,14,12);segment(4,8,12,8);segment(6,4,10,4)
+        case "magnifyingglass":
+          p.appendOval(in:NSRect(x:2,y:5,width:9,height:9));segment(10,6,14,2)
+        default: segment(4,10,8,6);segment(8,6,12,10)
+        }
+        NSColor.white.setStroke();p.stroke();return true
+      }
+      image.isTemplate = true
+      return image
+    }
     func icon(_ symbol: String, _ label: String, _ id: String, target: AnyObject, action: Selector) -> ModernButton {
-      let button = ModernButton()
-      button.role = .plain
-      button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+      let button = ModernButton(title: "", target: target, action: action)
+      button.role = .plain; button.controlSize = .small; button.compactTitlebar = true
+      button.isBordered = false; button.setButtonType(.momentaryChange)
+      // Assign the image-only position and explicit accessible name *after*
+      // the title, size and image change; AppKit can otherwise infer cell
+      // contents/AX label from the earlier (or missing) image.
+      button.image = headerSymbol(symbol, label: label)
       button.imagePosition = .imageOnly
-      button.target = target; button.action = action
       button.identifier = NSUserInterfaceItemIdentifier(id)
-      button.setAccessibilityIdentifier(id)
+      button.setAccessibilityIdentifier(id); button.setAccessibilityRole(.button)
       button.setAccessibilityLabel(label); button.toolTip = label
       return button
     }
@@ -284,18 +310,12 @@ final class NativeLibraryNavigation: NSView, NSOutlineViewDataSource, NSOutlineV
     createButton = plus
     let commands = icon("line.3.horizontal.decrease", "Сортировка и действия библиотеки", "libraryListActions", target: self, action: #selector(showListActions(_:)))
     let search = icon("magnifyingglass", "Поиск по всем заметкам", "libraryGlobalSearch", target: self, action: #selector(showGlobalSearch(_:)))
-    for (button, symbol) in [(plus,"plus"),(commands,"line.3.horizontal.decrease"),(search,"magnifyingglass")] {
-      button.title = ""; button.controlSize = .small; button.compactTitlebar = true
-      button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
-        .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
-    }
     scopePicker.role = .plain
     scopePicker.compactTitlebar = true
     scopePicker.controlSize = .small
     scopePicker.alignment = .left
     scopePicker.font = .systemFont(ofSize: 13, weight: .medium)
-    scopePicker.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)?
-      .withSymbolConfiguration(.init(pointSize: 10, weight: .regular))
+    scopePicker.image = headerSymbol("chevron.down", label: "Область выбора заметок", pointSize: 10)
     scopePicker.imagePosition = .imageTrailing
     scopePicker.target = self; scopePicker.action = #selector(showScopeMenu(_:))
     scopePicker.identifier = NSUserInterfaceItemIdentifier("libraryScopePicker")

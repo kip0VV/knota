@@ -29,6 +29,7 @@ extension NotesApp {
 
   @objc func showAllReminders() {
     guard allowProfileContent() else { return }
+    guard floatingWorkspace?.returnFromPersonalProfile(restoreFocus: false) != false else { return }
     if floatingWorkspace?.showStandardPlanning(.reminders) == true { return }
     if remindersController == nil { remindersController = RemindersWindowController(app: self) }
     remindersController?.refresh(activeReminders())

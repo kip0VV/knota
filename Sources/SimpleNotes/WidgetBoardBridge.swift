@@ -183,7 +183,8 @@ enum WidgetBoardBridge {
   static func publishDayPlan(_ tasks: [DayTask], library: URL, carryDecisions: [DayPlanCarryDecision] = []) {
     guard isActiveLibrary(library) else { return }
     write(DayPlanSnapshot(libraryKey: libraryKey(library), tasks: tasks,
-      carryDecisions: carryDecisions.isEmpty ? nil : carryDecisions, profileID: activatedOwner), snapshot: .dayPlan, library: library)
+      carryDecisions: carryDecisions.isEmpty ? nil : carryDecisions, profileID: activatedOwner,
+      libraryInstance: ProfileActivityStore.widgetInstance(library: library)), snapshot: .dayPlan, library: library)
   }
 
   static func dayPlanCarryDecisions(library: URL) -> [DayPlanCarryDecision] {
@@ -218,9 +219,13 @@ enum WidgetBoardBridge {
     guard let files = try? FileManager.default.contentsOfDirectory(at: folder,
       includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return [:] }
     var result: [UUID: DayCompletion] = [:]
+    let instance = ProfileActivityStore.widgetInstance(library: library)
+    let owner = activatedOwner
     for url in files {
       guard url.pathExtension == "json", let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
-        let bytes = try? Data(contentsOf: url), let change = try? JSONDecoder().decode(DayCompletion.self, from: bytes) else { continue }
+        let bytes = try? Data(contentsOf: url), let change = try? JSONDecoder().decode(DayCompletion.self, from: bytes),
+        (change.profileID == nil || change.profileID == owner),
+        (change.libraryInstance == nil || change.libraryInstance == instance) else { continue }
       result[id] = change
     }
     return result

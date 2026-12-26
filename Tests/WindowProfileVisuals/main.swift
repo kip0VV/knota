@@ -354,8 +354,8 @@ let tabs=settingsController.workspaceTabs!
 check(ws.isSettingsVisible && sw===w && settingsRoot.window===w && settingsController.window?.isVisible != true &&
   find("noteDocumentTitle",w)==nil && find("libraryScopePicker",w)==nil,
   "Ordinary Settings occupies the original main window, covers both workspace panels and creates no separate window")
-check(tabs.tabViewItems.map(\.label)==["Основные","Редактор","Планирование","Виджеты","Горячие клавиши","Экспорт PDF"],
-      "Actual settings left navigation has no separate Panels item")
+check(tabs.tabViewItems.count==10 && Set(tabs.tabViewItems.map(\.label))==Set(["Общие","Внешний вид","Редактор и чтение","Библиотека и хранение","Рабочее пространство","Планирование","Виджеты","Сочетания клавиш","Экспорт","Учётная запись"]),
+      "Actual Settings contains ten specific sections and no legacy Panels item")
 settingsRoot.layoutSubtreeIfNeeded()
 if let back=button("settings.returnToApp",w), let generalButton=button("settings.section.Общие",w) {
   let bounds=settingsRoot.bounds, backRect=back.convert(back.bounds,to:settingsRoot), navRect=generalButton.convert(generalButton.bounds,to:settingsRoot)
@@ -366,12 +366,12 @@ if let back=button("settings.returnToApp",w), let generalButton=button("settings
   check(tabsRect.width>400 && tabsRect.height>400 && bounds.contains(tabsRect),
         "Embedded settings content occupies a real visible content area")
 } else {check(false,"Visible settings Back and General button")}
-require(click("settings.section.Общие",w),"General settings navigation")
-let general=descendants(tabs.selectedTabViewItem!.view!)
-check(general.contains{$0.identifier?.rawValue=="settings.workspaceSection"} &&
-  ["sidebar","editor","folders","info","today","board","reminders","fullTools","lock"].allSatisfy{ id in
-    general.contains{($0 as? NSSwitch)?.identifier?.rawValue==id}
-  },"Former Panels settings really remain in General")
+require(click("settings.section.Рабочее пространство",w),"Workspace settings navigation")
+let workspaceControls=descendants(tabs.selectedTabViewItem!.view!)
+check(["sidebar","editor","folders","info","today","board","reminders","fullTools","lock"].allSatisfy{ id in
+    workspaceControls.contains{($0 as? NSSwitch)?.identifier?.rawValue==id}
+  },"Former Panels settings really remain in Workspace")
+require(click("settings.section.Оформление",w),"Appearance settings navigation")
 captureSheet(sw,"09-appearance-settings")
 // Real settings picker, fresh persisted profile and actual editor that will
 // be returned to by Back. The two elements now live in the same main window.
@@ -390,7 +390,7 @@ if let control=find("settings.profileAccent",sw) as? ModernPopUpButton,
   control.performClick(nil);spin()
   require(choose("По умолчанию"),"Restore the synthetic profile accent via the actual picker")
   check(try LocalProfileStore(directory:profileStore.directory).load()?.accent=="default","Fresh registry reader sees the restored default")
-}else{check(false,"The real appearance setting is reachable in embedded General")}
+}else{check(false,"The real appearance setting is reachable in the embedded Appearance page")}
 require(click("settings.returnToApp",w),"Actual embedded settings Back")
 require(wait("Back reveals the exact source and its live map"){!ws.isSettingsVisible && ws.isBottomMapVisible && find("noteDocumentTitle",w) != nil},"Back restores document layout")
 check(app.currentURL==settingsURL && app.editor.string==settingsText && app.editor.selectedRange()==settingsSelection &&

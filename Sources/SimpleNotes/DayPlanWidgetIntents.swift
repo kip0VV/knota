@@ -38,11 +38,25 @@ struct DayPlanSnapshot: Codable {
   // Old snapshots omit the optional field; no previous-root journal is copied.
   var carryDecisions: [DayPlanCarryDecision]? = nil
   var profileID: UUID? = nil
+  var libraryInstance: String? = nil
 }
 
+struct DayPlanCompletionStamp: Codable, Equatable {
+  let generation: UUID
+  let completed: Bool
+  let date: Date
+  let day: String
+  let profileID: UUID
+  var libraryInstance: String? = nil
+}
 struct DayPlanCompletion: Codable {
   let generation: UUID
   let completed: Bool
+  // Optional for all previous completion files and test fixtures. Never
+  // manufacture historical dates from their filesystem timestamps.
+  var profileID: UUID? = nil
+  var activity: [DayPlanCompletionStamp]? = nil
+  var libraryInstance: String? = nil
 }
 
 struct DayPlanNavigation: Codable {
@@ -86,11 +100,28 @@ enum DayPlanWidgetFiles {
       let snapshot = try loadSnapshot(in: root, gate: gate)
       guard snapshot.profileID?.uuidString == profileID else { throw DayPlanWidgetFailure.libraryChanged }
       guard snapshot.libraryKey == libraryKey else { throw DayPlanWidgetFailure.libraryChanged }
-      guard snapshot.tasks.contains(where: { $0.id == id }) else { throw DayPlanWidgetFailure.missingTask }
+      guard let task = snapshot.tasks.first(where: { $0.id == id }) else { throw DayPlanWidgetFailure.missingTask }
       guard let destination = completionFile(libraryKey, id, root: root) else {
         throw DayPlanWidgetFailure.invalidDestination
       }
-      do { try write(DayPlanCompletion(generation: UUID(), completed: completed), to: destination) }
+      let prior = read(DayPlanCompletion.self, from: destination)
+      let applicable = prior.flatMap { record in
+        (record.profileID == nil || record.profileID == snapshot.profileID) &&
+          (record.libraryInstance == nil || record.libraryInstance == snapshot.libraryInstance) ? record : nil
+      }
+      let actual = applicable.flatMap { $0.generation != task.appliedWidgetCompletion ? $0.completed : nil } ?? task.completed
+      guard actual != completed else { return }
+      let generation = UUID()
+      // Carry real transition stamps in the SAME atomic completion write.
+      // This also records transitions while the host is closed. No task text.
+      var history = applicable?.activity ?? []
+      if let owner = snapshot.profileID {
+        let now = Date()
+        history.append(.init(generation: generation, completed: completed,
+          date: now, day: day(now), profileID: owner, libraryInstance: snapshot.libraryInstance))
+      }
+      do { try write(DayPlanCompletion(generation: generation, completed: completed,
+        profileID: snapshot.profileID, activity: history.isEmpty ? nil : history, libraryInstance: snapshot.libraryInstance), to: destination) }
       catch { throw DayPlanWidgetFailure.writeFailed }
     }
   }
@@ -134,6 +165,8 @@ enum DayPlanWidgetFiles {
     let updated = snapshot.tasks.map { original -> WidgetDayTask in
       var task = original
       if let edit = read(DayPlanCompletion.self, from: completionFile(snapshot.libraryKey, task.id, root: root)),
+         (edit.profileID == nil || edit.profileID == snapshot.profileID),
+         (edit.libraryInstance == nil || edit.libraryInstance == snapshot.libraryInstance),
          edit.generation != task.appliedWidgetCompletion {
         task.completed = edit.completed
       }

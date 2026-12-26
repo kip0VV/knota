@@ -226,8 +226,19 @@ for theme in ["dark","light"] {
          "All four library actions fit on a single shared row")
   verify(zip(libraryFrames,libraryFrames.dropFirst()).allSatisfy{left,right in left.maxX <= right.minX+1},
          "Scope left, then New, Sort/actions, Search without overlapping hit areas")
-  verify(libraryButtons.dropFirst().allSatisfy{$0.image != nil && $0.imagePosition == .imageOnly && $0.bounds.width>=ModernSpacing.compactControl-1},
-         "Three trailing library commands use compact image-only hit targets")
+  // Log the actual cell state on hosted AppKit too, rather than a single
+  // aggregate assertion that cannot identify a missing symbol/configuration.
+  for button in libraryButtons.dropFirst() {
+    let title=button.title, ax=button.accessibilityLabel() ?? "", tooltip=button.toolTip ?? ""
+    let action=button.action.map{NSStringFromSelector($0)} ?? "nil"
+    print("LIBRARY HEADER",button.identifier?.rawValue ?? "?", "image",button.image != nil,
+      "position",button.imagePosition.rawValue,"enabled",button.isEnabled,"title",title,
+      "AX",ax,"tooltip",tooltip,"bounds",button.bounds,"target",button.target != nil,"action",action)
+    verify(button.image != nil && button.imagePosition == .imageOnly && button.bounds.width>=ModernSpacing.compactControl-1 &&
+      button.bounds.height>=ModernSpacing.compactControl-1 && title.isEmpty && !ax.isEmpty && !tooltip.isEmpty &&
+      button.isEnabled && button.target != nil && button.action != nil,
+      "Trailing library command uses an enabled accessible compact image-only hit target: "+(button.identifier?.rawValue ?? "?"))
+  }
   let scope=libraryButtons[0]
   try captureMenu(scope,"\(prefix)-\(theme)-scope-dropdown")
   let read = find("noteReadingToggle") as! NSButton
@@ -241,8 +252,8 @@ for theme in ["dark","light"] {
   let settingsRoot=settings.workspaceSettingsView
   verify(ws.isSettingsVisible && settingsWindow===app.window && settingsRoot.window===app.window &&
     settings.window?.isVisible != true && find("noteDocumentTitle")==nil,"Settings occupies the main workspace without a second normal settings window or visible editor")
-  verify(settingsTabs.tabViewItems.map(\.label)==["Основные","Редактор","Планирование","Виджеты","Горячие клавиши","Экспорт PDF"],
-         "Exactly six real navigation sections remain; Panels is no longer a separate tab")
+  verify(settingsTabs.tabViewItems.count==10 && Set(settingsTabs.tabViewItems.map(\.label))==Set(["Общие","Внешний вид","Редактор и чтение","Библиотека и хранение","Рабочее пространство","Планирование","Виджеты","Сочетания клавиш","Экспорт","Учётная запись"]),
+         "Exactly ten meaningful navigation sections remain; standalone Panels is replaced by Workspace")
   func settingsAction(_ id:String)->NSButton {
     guard let button=descend(settingsRoot).first(where:{($0.identifier?.rawValue==id || $0.accessibilityIdentifier()==id) && !$0.isHiddenOrHasHiddenAncestor}) as? NSButton,
       button.isEnabled else{fatalError("Missing reachable settings action "+id)}
@@ -251,15 +262,25 @@ for theme in ["dark","light"] {
   settingsAction("settings.section.Интеграции").performClick(nil); spin()
   verify(settingsTabs.selectedTabViewItem?.label=="Виджеты","Actual left navigation selects the widgets settings")
   try capture(settingsRoot,"\(prefix)-\(theme)-settings-widgets.png")
-  for tab in settingsTabs.tabViewItems {if tab.label.contains("Внеш") || tab.label.contains("Оформ") || tab.label.contains("Основ") || tab.label.contains("Настрой") { settingsTabs.selectTabViewItem(tab);spin();try capture(settingsRoot,"\(prefix)-\(theme)-settings-\(tab.label).png")}}
-  settingsAction("settings.section.Общие").performClick(nil); spin()
-  let general=descend(settingsTabs.selectedTabViewItem!.view!)
+  settingsAction("settings.section.Оформление").performClick(nil);spin()
+  try capture(settingsRoot,"\(prefix)-\(theme)-settings-appearance.png")
+  settingsAction("settings.section.Рабочее пространство").performClick(nil); spin()
+  let workspaceControls=descend(settingsTabs.selectedTabViewItem!.view!)
   let oldPanelIDs=["sidebar","editor","folders","info","today","board","reminders","fullTools","lock"]
-  verify(oldPanelIDs.allSatisfy { id in general.contains{($0 as? NSSwitch)?.identifier?.rawValue==id}},
-    "All earlier panel visibility and placement-lock switches remain in General")
-  verify(["Сохранить текущую…","Применить","Удалить","Сбросить расположение"].allSatisfy { title in
-    general.compactMap{$0 as? NSButton}.contains{$0.title==title}
-  } && general.contains{$0.accessibilityLabel()=="Мои раскладки"},"Named layout management and reset remain in relocated settings")
+  verify(oldPanelIDs.allSatisfy { id in workspaceControls.contains{($0 as? NSSwitch)?.identifier?.rawValue==id}},
+    "All earlier panel visibility and placement-lock switches remain in Workspace")
+  let layoutIDs=["settings.layout.save","settings.layout.apply","settings.layout.rename","settings.layout.remove","settings.layout.reset"]
+  verify(layoutIDs.allSatisfy { id in workspaceControls.compactMap{$0 as? NSButton}.contains{ button in
+    (button.identifier?.rawValue==id || button.accessibilityIdentifier()==id) && button.target != nil && button.action != nil
+  } } && workspaceControls.contains{$0.accessibilityLabel()=="Мои раскладки"},
+  "Named layout create, apply, rename, delete and reset remain real registered controls")
+  let layoutPicker=workspaceControls.first{$0.accessibilityIdentifier()=="settings.layout.picker"} as? NSPopUpButton
+  verify(layoutPicker != nil && layoutPicker?.isEnabled==false &&
+    layoutPicker?.titleOfSelectedItem=="Нет сохранённых раскладок",
+    "Unconfigured synthetic library shows an honest disabled layout selection")
+  try capture(settingsRoot,"\(prefix)-\(theme)-settings-workspace.png")
+  settingsAction("settings.section.Общие").performClick(nil);spin()
+  try capture(settingsRoot,"\(prefix)-\(theme)-settings-general.png")
   let popup = descend(settingsRoot).compactMap { $0 as? ModernPopUpButton }.first {
     !$0.isHiddenOrHasHiddenAncestor && $0.itemArray.contains { $0.title.localizedCaseInsensitiveContains("Главн") }
   }!

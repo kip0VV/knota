@@ -30,8 +30,17 @@ struct ProfileHiddenWindow {
 
 @MainActor extension NotesApp {
   var localProfileFooter: (name: String, avatar: NSImage?)? {
-    guard !profileAccessBlocked, let profile = localProfile else { return nil }
-    return (profile.displayName, NSImage(systemSymbolName: profile.avatar, accessibilityDescription: nil))
+    guard !profileAccessBlocked, let profile = localProfile else {
+      profileFooterAvatarCache = nil
+      return nil
+    }
+    if let cached = profileFooterAvatarCache, cached.id == profile.id, cached.revision == profile.revision {
+      return (profile.displayName, cached.image)
+    }
+    let photo = profile.page.avatarMode == .photo ? (try? profileStore?.photoData(for: profile)) : nil
+    let image = ProfilePageView.avatarImage(profile: profile, photoData: photo, size: 96)
+    profileFooterAvatarCache = (profile.id, profile.revision, image)
+    return (profile.displayName, image)
   }
   var canCreateLocalProfile: Bool { localProfile == nil && !profileAccessBlocked && !profileSetupBusy }
   var localProfileLockEnabled: Bool { profileSecurity?.isEnabled == true }
@@ -149,6 +158,7 @@ struct ProfileHiddenWindow {
     guard let security = profileSecurity else { return }
     if security.isLocked {
       profileAccessBlocked = true
+      profileFooterAvatarCache = nil
       if startupComplete { suppressProfileWindows() }
       revealProfileLock()
       return
@@ -372,6 +382,7 @@ struct ProfileHiddenWindow {
 
   @objc func openLocalProfileEditor() {
     guard allowProfileContent(), !profileSetupBusy, let store = profileStore else { return }
+    if localProfile != nil { editPersonalProfile(); return }
     let previous = localProfile
     #if PROFILE_VISUALS
     print("PROFILE FORM: construct native panel")

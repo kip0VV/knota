@@ -67,6 +67,9 @@
 		8FEEE2B53E4E6F12C050A50B /* Sources/SimpleNotes/ReminderList.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC9EA6A47694577326C31DBC /* Sources/SimpleNotes/ReminderList.swift */; };
 		93CDC98CAADAEDD741F6AD3A /* Sources/SimpleNotes/ColorFormatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1804A376CAF44B5A0CBDEF45 /* Sources/SimpleNotes/ColorFormatting.swift */; };
 		96A0A4A755C5378188AAA775 /* Sources/SimpleNotes/NoteMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 796DAE902C4C5DDB1A35FF1A /* Sources/SimpleNotes/NoteMetadata.swift */; };
+		59E56B47A8DF83EC38CFF80E /* Sources/SimpleNotes/SettingsRedesignComponents.swift in Sources */ = {isa = PBXBuildFile; fileRef = 33C9266BFBA8D9224B271581 /* Sources/SimpleNotes/SettingsRedesignComponents.swift */; };
+		D4DAA0B9748C23AA25EDD75F /* Sources/SimpleNotes/SettingsNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 18B9B22968DD0708D182F597 /* Sources/SimpleNotes/SettingsNavigation.swift */; };
+		72A18C8A826BCE7BD96495CA /* Sources/SimpleNotes/SettingsProfileData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F007988B82AFEA4B8AB02F1 /* Sources/SimpleNotes/SettingsProfileData.swift */; };
 		9A5C87BAE5C442D448E3A8B5 /* Sources/SimpleNotes/NotesSettingsController.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2A9EE0689259BF45EA87150 /* Sources/SimpleNotes/NotesSettingsController.swift */; };
 		9F58354D5A21581E2146A4A6 /* Sources/SimpleNotes/Formatting.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEF613C2B707780B6B4AAEC8 /* Sources/SimpleNotes/Formatting.swift */; };
 		ACD09405848CEFF518AA4A22 /* Sources/SimpleNotes/NoteCalendar.swift in Sources */ = {isa = PBXBuildFile; fileRef = CDD18388AD9532D2BA41C2D9 /* Sources/SimpleNotes/NoteCalendar.swift */; };
@@ -89,6 +92,10 @@
 		F45F941CC22FBCAB994EB7C9 /* Sources/SimpleNotes/SemanticEmbedding.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1A081FF8E4BCD385414556B /* Sources/SimpleNotes/SemanticEmbedding.swift */; };
 		F5AF59E95F2A3F01F939681B /* Sources/SimpleNotes/QuickNoteWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = E2BDBF72BAC849F3F1AEAD04 /* Sources/SimpleNotes/QuickNoteWindow.swift */; };
 		F6E8F35E9EA7D3A5C6028095 /* Resources/Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9CCD11486CB5CFFBAC839C56 /* Resources/Assets.xcassets */; };
+		8D39FE2241784B849C742D36 /* Sources/SimpleNotes/ProfilePagePreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23783881C104237F7B5E4E75 /* Sources/SimpleNotes/ProfilePagePreferences.swift */; };
+		61C8BA0AE8E10CF6FB47AEF9 /* Sources/SimpleNotes/ProfileActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F062DB3A32B2DEE418B0106 /* Sources/SimpleNotes/ProfileActivity.swift */; };
+		361C35FEB95C7E24FAB81F32 /* Sources/SimpleNotes/ProfilePageView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00B87E8A6F955B38BFC018AF /* Sources/SimpleNotes/ProfilePageView.swift */; };
+		4DD49E8BF90FCE794EB1DD5F /* Sources/SimpleNotes/PersonalProfileAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4324462746DBE946038D5DCD /* Sources/SimpleNotes/PersonalProfileAdapter.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -179,6 +186,9 @@
 		96158505E9E07CF0242EBEF5 /* Sources/SimpleNotes/DateBoard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/DateBoard.swift; sourceTree = "<group>"; };
 		9B010525A4CDC6695B3EEB0F /* Sources/SimpleNotes/FloatingWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/FloatingWorkspace.swift; sourceTree = "<group>"; };
 		9CCD11486CB5CFFBAC839C56 /* Resources/Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Resources/Assets.xcassets; sourceTree = "<group>"; };
+		33C9266BFBA8D9224B271581 /* Sources/SimpleNotes/SettingsRedesignComponents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/SettingsRedesignComponents.swift; sourceTree = "<group>"; };
+		18B9B22968DD0708D182F597 /* Sources/SimpleNotes/SettingsNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/SettingsNavigation.swift; sourceTree = "<group>"; };
+		0F007988B82AFEA4B8AB02F1 /* Sources/SimpleNotes/SettingsProfileData.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/SettingsProfileData.swift; sourceTree = "<group>"; };
 		A2A9EE0689259BF45EA87150 /* Sources/SimpleNotes/NotesSettingsController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/NotesSettingsController.swift; sourceTree = "<group>"; };
 		B137C50CA7FA2D2A055ED934 /* Sources/SimpleNotes/QuickNoteService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/QuickNoteService.swift; sourceTree = "<group>"; };
 		B21EB1E0E042E6E99C7E0044 /* Sources/SimpleNotes/NoteIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/NoteIndex.swift; sourceTree = "<group>"; };
@@ -202,6 +212,10 @@
 		FBB02DF6CA9B50B55489C51C /* Sources/SimpleNotes/NotesApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/NotesApp.swift; sourceTree = "<group>"; };
 		FC991CFED8D8BD79D1996DD4 /* Sources/SimpleNotes/NoteHistoryController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/NoteHistoryController.swift; sourceTree = "<group>"; };
 		FC9EA6A47694577326C31DBC /* Sources/SimpleNotes/ReminderList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/ReminderList.swift; sourceTree = "<group>"; };
+		23783881C104237F7B5E4E75 /* Sources/SimpleNotes/ProfilePagePreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/ProfilePagePreferences.swift; sourceTree = "<group>"; };
+		9F062DB3A32B2DEE418B0106 /* Sources/SimpleNotes/ProfileActivity.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/ProfileActivity.swift; sourceTree = "<group>"; };
+		00B87E8A6F955B38BFC018AF /* Sources/SimpleNotes/ProfilePageView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/ProfilePageView.swift; sourceTree = "<group>"; };
+		4324462746DBE946038D5DCD /* Sources/SimpleNotes/PersonalProfileAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/SimpleNotes/PersonalProfileAdapter.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -276,6 +290,13 @@
 				D3A71D700FE07668DD7E6B6D /* Sources/SimpleNotes/NativeNoteEditorChrome.swift */,
 				339DAE3CDBC325FB8D0D34D8 /* Sources/SimpleNotes/NativeLibraryNavigation.swift */,
 				2D09F9A74450C831CE1CD424 /* Sources/SimpleNotes/NotesLibraryActions.swift */,
+				33C9266BFBA8D9224B271581 /* Sources/SimpleNotes/SettingsRedesignComponents.swift */,
+				18B9B22968DD0708D182F597 /* Sources/SimpleNotes/SettingsNavigation.swift */,
+				0F007988B82AFEA4B8AB02F1 /* Sources/SimpleNotes/SettingsProfileData.swift */,
+				4324462746DBE946038D5DCD /* Sources/SimpleNotes/PersonalProfileAdapter.swift */,
+				00B87E8A6F955B38BFC018AF /* Sources/SimpleNotes/ProfilePageView.swift */,
+				9F062DB3A32B2DEE418B0106 /* Sources/SimpleNotes/ProfileActivity.swift */,
+				23783881C104237F7B5E4E75 /* Sources/SimpleNotes/ProfilePagePreferences.swift */,
 				A2A9EE0689259BF45EA87150 /* Sources/SimpleNotes/NotesSettingsController.swift */,
 				E0292FE67E940EC31CCFAE9C /* Sources/SimpleNotes/PreviewLoading.swift */,
 				B137C50CA7FA2D2A055ED934 /* Sources/SimpleNotes/QuickNoteService.swift */,
@@ -481,6 +502,13 @@
 				0B0B0269F067F1EBB037C4B5 /* Sources/SimpleNotes/NativeNoteEditorChrome.swift in Sources */,
 				4205CC4360BD49733FE13AED /* Sources/SimpleNotes/NativeLibraryNavigation.swift in Sources */,
 				DC5703B5C72ECB5B586419F8 /* Sources/SimpleNotes/NotesLibraryActions.swift in Sources */,
+				59E56B47A8DF83EC38CFF80E /* Sources/SimpleNotes/SettingsRedesignComponents.swift in Sources */,
+				D4DAA0B9748C23AA25EDD75F /* Sources/SimpleNotes/SettingsNavigation.swift in Sources */,
+				72A18C8A826BCE7BD96495CA /* Sources/SimpleNotes/SettingsProfileData.swift in Sources */,
+				4DD49E8BF90FCE794EB1DD5F /* Sources/SimpleNotes/PersonalProfileAdapter.swift in Sources */,
+				361C35FEB95C7E24FAB81F32 /* Sources/SimpleNotes/ProfilePageView.swift in Sources */,
+				61C8BA0AE8E10CF6FB47AEF9 /* Sources/SimpleNotes/ProfileActivity.swift in Sources */,
+				8D39FE2241784B849C742D36 /* Sources/SimpleNotes/ProfilePagePreferences.swift in Sources */,
 				9A5C87BAE5C442D448E3A8B5 /* Sources/SimpleNotes/NotesSettingsController.swift in Sources */,
 				D46FDB0F5F90DC914473BC1B /* Sources/SimpleNotes/PreviewLoading.swift in Sources */,
 				03CC16DB8E6C9DA9390C284A /* Sources/SimpleNotes/QuickNoteService.swift in Sources */,

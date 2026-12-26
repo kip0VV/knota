@@ -138,7 +138,7 @@ jobs:
     # Branch protection uses this exact required check. It is not successful
     # unless every underlying Intel macOS job finishes successfully.
     name: Native application build and regression tests
-    needs: [macos_core, macos_library, macos_navigation, macos_resize, native_acceptance]
+    needs: [macos_core, macos_library, macos_navigation, macos_resize, native_acceptance, macos_settings]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     steps:
@@ -149,10 +149,11 @@ jobs:
           NAVIGATION: ${{ needs.macos_navigation.result }}
           RESIZE: ${{ needs.macos_resize.result }}
           ACCEPTANCE: ${{ needs.native_acceptance.result }}
+          SETTINGS: ${{ needs.macos_settings.result }}
         run: |
           set -euo pipefail
-          printf 'core=%s library=%s navigation=%s resize=%s acceptance=%s\n' "$CORE" "$LIBRARY" "$NAVIGATION" "$RESIZE" "$ACCEPTANCE"
-          for result in "$CORE" "$LIBRARY" "$NAVIGATION" "$RESIZE" "$ACCEPTANCE"; do
+          printf 'core=%s library=%s navigation=%s resize=%s acceptance=%s settings=%s\n' "$CORE" "$LIBRARY" "$NAVIGATION" "$RESIZE" "$ACCEPTANCE" "$SETTINGS"
+          for result in "$CORE" "$LIBRARY" "$NAVIGATION" "$RESIZE" "$ACCEPTANCE" "$SETTINGS"; do
             test "$result" = success
           done
 
@@ -219,4 +220,27 @@ jobs:
             build/window-profile-qa/snapshots/*.png
             build/workspace-test-result.txt
             build/attachments-test-result.txt
+          if-no-files-found: warn
+
+  macos_settings:
+    name: Native settings and private profile acceptance
+    runs-on: macos-26-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Test profile activity rules and widget completion journal
+        run: bash scripts/test-profile-activity.sh
+      - name: Test real settings and profile routes across isolated native processes
+        env:
+          KNOTA_SETTINGS_QA_BUILD: ${{ github.workspace }}/build/settings-redesign-qa
+        run: bash scripts/test-settings-redesign.sh
+      - name: Upload settings and profile diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: native-settings-private-profile
+          path: |
+            build/settings-redesign-qa/*.log
+            build/settings-redesign-qa/*.txt
+            build/settings-redesign-qa/snapshots/*.png
           if-no-files-found: warn
