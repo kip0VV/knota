@@ -18,7 +18,7 @@ struct ProfileHiddenWindow {
 /// The profile editor is an application-owned form, not a system warning.
 /// Its native panel avoids eagerly laying out an accessory stack through NSAlert
 /// (which can enter IconServices before AppKit starts the modal run loop).
-/// The separate migration confirmation still uses the native NSAlert.
+/// The separate migration confirmation remains a real native panel.
 @MainActor private final class LocalProfileFormActions: NSObject {
   weak var panel: NSPanel?
   @objc func accept(_ sender: Any?) {
@@ -284,6 +284,39 @@ struct ProfileHiddenWindow {
 
   // Deliberate attachment. Existing files are not moved; a verified copy is
   // created by the model before legacy planning is promoted in place.
+  /// An application-specific consent, not an operating-system permission
+  /// dialog. NSAlert's initializer itself loads IconServices before any icon
+  /// override can be applied; the native CI sample confirmed a synchronous
+  /// XPC stall there. Keep the two real choices in an ordinary native panel.
+  private func confirmProfileAttachment(title: String, message: String) -> Bool {
+    let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 410, height: 190),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    panel.title = title; panel.isReleasedWhenClosed = false
+    let explanation = NSTextField(wrappingLabelWithString: message)
+    explanation.textColor = ModernPalette.text
+    let actions = LocalProfileFormActions(); actions.panel = panel
+    let accept = NSButton(title: "Подключить", target: actions, action: #selector(LocalProfileFormActions.accept(_:)))
+    accept.keyEquivalent = "\r"; accept.setAccessibilityIdentifier("profileAttachmentAccept")
+    let cancel = NSButton(title: "Отмена", target: actions, action: #selector(LocalProfileFormActions.cancel(_:)))
+    cancel.keyEquivalent = "\u{1b}"; cancel.setAccessibilityIdentifier("profileAttachmentCancel")
+    let buttons = NSStackView(views: [cancel, accept]); buttons.orientation = .horizontal; buttons.spacing = ModernSpacing.sm
+    let form = NSStackView(views: [explanation, buttons]); form.orientation = .vertical
+    form.alignment = .leading; form.spacing = ModernSpacing.xl
+    let body = NSView(); panel.contentView = body; form.translatesAutoresizingMaskIntoConstraints = false; body.addSubview(form)
+    let inset = ModernSpacing.xl
+    NSLayoutConstraint.activate([
+      form.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: inset),
+      form.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -inset),
+      form.topAnchor.constraint(equalTo: body.topAnchor, constant: inset),
+      form.bottomAnchor.constraint(lessThanOrEqualTo: body.bottomAnchor, constant: -inset),
+      explanation.widthAnchor.constraint(equalTo: form.widthAnchor), buttons.trailingAnchor.constraint(equalTo: form.trailingAnchor)
+    ])
+    panel.initialFirstResponder = cancel; panel.defaultButtonCell = accept.cell as? NSButtonCell
+    panel.center()
+    let response = withExtendedLifetime(actions) { NSApp.runModal(for: panel) }; panel.orderOut(nil)
+    return response == .alertFirstButtonReturn
+  }
+
   func authorizeLibraryForProfile(_ directory: URL) -> Bool {
     guard let store = profileStore else { showError(LocalProfileError.noProfile.localizedDescription); return false }
     guard let profile = localProfile else {
@@ -298,11 +331,8 @@ struct ProfileHiddenWindow {
       case .owned: break
       case .foreign: throw LocalProfileError.foreignOwner
       case .unbound:
-        let alert = makeKnotaAlert()
-        alert.messageText = "Подключить библиотеку к локальному профилю?"
-        alert.informativeText = "Папка «\(directory.lastPathComponent)» останется на месте. Сначала knota создаст и проверит резервную копию. UUID документов и Markdown не изменяются. Данные не отправляются в сеть."
-        alert.addButton(withTitle: "Подключить"); alert.addButton(withTitle: "Отмена")
-        guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        guard confirmProfileAttachment(title: "Подключить библиотеку к локальному профилю?",
+          message: "Папка «\(directory.lastPathComponent)» останется на месте. Сначала knota создаст и проверит резервную копию. UUID документов и Markdown не изменяются. Данные не отправляются в сеть.") else { return false }
         try attachProfileLibrary(directory, store: store, profile: profile)
       }
       try WidgetBoardBridge.configurePrivacy(profileID: profile.id, library: directory, enabled: profile.lockEnabled)
@@ -412,10 +442,8 @@ struct ProfileHiddenWindow {
         #if PROFILE_VISUALS
         print("PROFILE FORM: enter distinct migration confirmation")
         #endif
-        let consent = makeKnotaAlert(); consent.messageText = "Подключить текущую библиотеку?"
-        consent.informativeText = "Создадим проверенную резервную копию папки «\(root.lastPathComponent)» и локальных данных. Ничего не перемещается и не загружается в интернет."
-        consent.addButton(withTitle: "Подключить"); consent.addButton(withTitle: "Отмена")
-        guard consent.runModal() == .alertFirstButtonReturn else { return }
+        guard confirmProfileAttachment(title: "Подключить текущую библиотеку?",
+          message: "Создадим проверенную резервную копию папки «\(root.lastPathComponent)» и локальных данных. Ничего не перемещается и не загружается в интернет.") else { return }
         let created = try store.create(displayName: name.stringValue, avatar: avatarKey)
         localProfile = created
         do { try attachProfileLibrary(root, store: store, profile: created); try configureProfileSecurity(created) }

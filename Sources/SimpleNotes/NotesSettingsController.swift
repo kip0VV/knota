@@ -272,6 +272,10 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     let tabs = NSTabView()
     workspaceTabs = tabs
     tabs.translatesAutoresizingMaskIntoConstraints = false
+    // Settings pages scroll their contents; their preferred document height
+    // must not push the fixed header or collapse the available viewport.
+    tabs.setContentCompressionResistancePriority(.defaultLow,for:.vertical)
+    tabs.setContentHuggingPriority(.defaultLow,for:.vertical)
     let contentView=workspaceSettingsView
     contentView.identifier=NSUserInterfaceItemIdentifier("workspaceSettingsRoot")
     contentView.wantsLayer=true
@@ -287,7 +291,9 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     back.translatesAutoresizingMaskIntoConstraints=false
     contentView.addSubview(back)
     navigation.orientation = .vertical
+    navigation.alignment = .leading
     navigation.spacing = ModernSpacing.rowGap
+    navigation.setContentHuggingPriority(.required,for:.vertical)
     navigation.translatesAutoresizingMaskIntoConstraints = false
     contentView.addSubview(navigation)
     tabs.wantsLayer = true
@@ -300,9 +306,14 @@ final class NotesSettingsController: NSWindowController, NSWindowDelegate, NSTab
     NSLayoutConstraint.activate([
       back.leadingAnchor.constraint(equalTo:contentView.leadingAnchor,constant:ModernSpacing.md),
       back.topAnchor.constraint(equalTo:contentView.topAnchor,constant:ModernSpacing.md),
+      // A flexible NSControl can otherwise claim untethered height in the
+      // host's larger coordinate space, squeezing both columns to zero.
+      back.heightAnchor.constraint(equalToConstant:ModernSpacing.compactControl),
+      back.widthAnchor.constraint(equalToConstant:back.intrinsicContentSize.width),
       navigation.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: ModernSpacing.md),
       navigation.topAnchor.constraint(equalTo:back.bottomAnchor,constant:ModernSpacing.lg),
       navigation.widthAnchor.constraint(equalToConstant: 176),
+      navigation.bottomAnchor.constraint(lessThanOrEqualTo:contentView.bottomAnchor,constant:-ModernSpacing.md),
       divider.leadingAnchor.constraint(equalTo: navigation.trailingAnchor, constant: ModernSpacing.md),
       divider.widthAnchor.constraint(equalToConstant: 1),
       divider.topAnchor.constraint(equalTo: navigation.topAnchor),

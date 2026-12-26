@@ -356,6 +356,16 @@ check(ws.isSettingsVisible && sw===w && settingsRoot.window===w && settingsContr
   "Ordinary Settings occupies the original main window, covers both workspace panels and creates no separate window")
 check(tabs.tabViewItems.map(\.label)==["Основные","Редактор","Планирование","Виджеты","Горячие клавиши","Экспорт PDF"],
       "Actual settings left navigation has no separate Panels item")
+settingsRoot.layoutSubtreeIfNeeded()
+if let back=button("settings.returnToApp",w), let generalButton=button("settings.section.Общие",w) {
+  let bounds=settingsRoot.bounds, backRect=back.convert(back.bounds,to:settingsRoot), navRect=generalButton.convert(generalButton.bounds,to:settingsRoot)
+  let tabsRect=tabs.convert(tabs.bounds,to:settingsRoot)
+  print("SETTINGS GEOMETRY",bounds,"back",backRect,"navigation",navRect,"tabs",tabsRect)
+  check(backRect.height>=24 && backRect.height<=40 && bounds.contains(backRect) && bounds.contains(navRect),
+        "Back and left navigation have usable, visible native geometry rather than merely reachable targets")
+  check(tabsRect.width>400 && tabsRect.height>400 && bounds.contains(tabsRect),
+        "Embedded settings content occupies a real visible content area")
+} else {check(false,"Visible settings Back and General button")}
 require(click("settings.section.Общие",w),"General settings navigation")
 let general=descendants(tabs.selectedTabViewItem!.view!)
 check(general.contains{$0.identifier?.rawValue=="settings.workspaceSection"} &&
