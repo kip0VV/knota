@@ -389,9 +389,30 @@ if let control=find("settings.profileAccent",sw) as? ModernPopUpButton,
     let disk=try LocalProfileStore(directory:profileStore.directory).load()
     let activeAccent=MainActor.assumeIsolated{app.profileAccentChoice}
     check(disk?.id==seededProfile.id && disk?.accent=="blue" && activeAccent=="blue","Real accent menu persists to this profile's registry")
-    let expected=ModernPalette.rgbHex(ModernPalette.accent(inDark:true))
-    let marker=selectedPreview.layer?.borderColor.flatMap{NSColor(cgColor:$0)}.flatMap{ModernPalette.rgbHex($0)}
-    check(expected != nil && marker==expected && ModernPalette.rgbHex(app.editor.insertionPointColor)==expected,"Existing settings preview and retained live editor both adopt the saved color")
+    let expected=ModernPalette.accent(inDark:true)
+    let expectedHex=ModernPalette.rgbHex(expected)
+    // Selection is drawn IN the thumbnail, not in the button's CALayer.
+    // Compare a fully covered central top/bottom stroke pixel against an
+    // independent solid palette swatch through the same color-managed path.
+    let markerMatches: Bool
+    if let image=selectedPreview.image,
+       let bytes=image.tiffRepresentation,let actual=NSBitmapImageRep(data:bytes) {
+      let swatch=NSImage(size:image.size,flipped:true) { rect in expected.setFill();rect.fill();return true }
+      if let bytes=swatch.tiffRepresentation,let reference=NSBitmapImageRep(data:bytes),
+         let color=reference.colorAt(x:reference.pixelsWide/2,y:reference.pixelsHigh/2)?.usingColorSpace(.sRGB) {
+        let center=actual.pixelsWide/2
+        // Path is inset 2/49 of its design height; the stroke scales with it.
+        let radius=max(1,Int(ceil(CGFloat(actual.pixelsHigh)*0.065)))
+        let positions=(0...radius).flatMap { [$0,actual.pixelsHigh-1-$0] }
+        markerMatches=positions.contains { y in
+          guard let edge=actual.colorAt(x:center,y:y)?.usingColorSpace(.sRGB) else{return false}
+          return edge.alphaComponent>0.95 && abs(edge.redComponent-color.redComponent)<0.025 &&
+            abs(edge.greenComponent-color.greenComponent)<0.025 && abs(edge.blueComponent-color.blueComponent)<0.025
+        }
+      } else {markerMatches=false}
+    } else {markerMatches=false}
+    check(selectedPreview.state == .on && expectedHex != nil && markerMatches &&
+      ModernPalette.rgbHex(app.editor.insertionPointColor)==expectedHex,"Existing selected theme thumbnail stroke pixels and retained live editor both adopt the saved color")
     captureSheet(sw,"09b-selected-profile-accent")
   }
   control.performClick(nil);spin()

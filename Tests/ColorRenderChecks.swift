@@ -40,12 +40,20 @@ func runColorRenderChecks() {
   precondition(js("document.querySelectorAll('#body input[type=checkbox]').length") as? Int == 1)
   precondition(js("document.querySelectorAll('#body li .note-color, #body blockquote .note-color, #body td .note-color').length") as? Int == 4)
   let webView = notes.preview
-  for (theme, color) in [("light", "rgb(255, 255, 255)"), ("dark", "rgb(28, 28, 31)"), ("light", "rgb(255, 255, 255)")] {
+  // Current approved dark canvas is #191917; do not assert the obsolete
+  // pre-redesign #1C1C1F or simply equate the DOM to its previous value.
+  for (theme, color) in [("light", "rgb(255, 255, 255)"), ("dark", "rgb(25, 25, 23)"), ("light", "rgb(255, 255, 255)")] {
     notes.defaults.set(theme, forKey: "appearance")
     notes.applyTheme()
     precondition(notes.preview === webView, "Theme change keeps existing document")
+    // Rendering uses asynchronous evaluateJavaScript; wait for both actual
+    // surfaces to converge before continuing through the live theme route.
+    wait {
+      js("getComputedStyle(document.documentElement).backgroundColor") as? String == color &&
+        js("getComputedStyle(document.body).backgroundColor") as? String == color
+    }
     precondition(js("getComputedStyle(document.documentElement).backgroundColor") as? String == color, "Root background updates with theme")
-    precondition(js("getComputedStyle(document.body).backgroundColor") as? String == color)
+    precondition(js("getComputedStyle(document.body).backgroundColor") as? String == color, "Body background updates with theme")
     precondition(js("window.findInNote('Цветное слово',0,false).count") as? Int == 1)
     _ = js("window.findInNote('',0,false)")
     precondition(js("document.querySelectorAll('.note-color').length") as? Int == 13, "Search clearing preserves permanent colors")

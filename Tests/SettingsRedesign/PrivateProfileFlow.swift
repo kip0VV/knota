@@ -890,9 +890,18 @@ private final class FixtureAuthentication:ProfileSecurityAuthenticating {
   let sourceBytes=sourceBitmap.representation(using:.png,properties:[:])!
   try sourceBytes.write(to:sourceURL,options:.atomic)
   click("profile.page.edit",host)
+  ws.personalProfilePage!.photoPickerDirectoryURL=fixture
+  // Bring the real AppKit window forward immediately before using the remote
+  // native open/save-panel service. Start in the already created synthetic
+  // directory, never in a remembered user location.
+  NSApp.activate(ignoringOtherApps:true);w.makeKeyAndOrderFront(nil);spin(0.3)
+  let chooserStarted=Date()
+  print("PHOTO CHOOSER BEGIN active=\(NSApp.isActive) key=\(w.isKeyWindow) initialDirectory=\(fixture.path)")
   click("profile.edit.photo.choose",host)
-  wait("Actual Choose photo opens the native image file chooser sheet"){w.attachedSheet is NSOpenPanel}
+  print("PHOTO CHOOSER ACTION RETURNED after \(Date().timeIntervalSince(chooserStarted))s attached=\(String(describing:w.attachedSheet?.className)) windows=\(NSApp.windows.map{($0.className,$0.isVisible)})")
+  wait("Actual Choose photo opens the native image file chooser sheet",timeout:20){w.attachedSheet is NSOpenPanel}
   let chooser=w.attachedSheet as! NSOpenPanel
+  verified(chooser.sheetParent===w && chooser.isVisible,"Actual native image chooser is visible and attached to the correct profile window")
   verified(chooser.canChooseFiles && !chooser.canChooseDirectories && !chooser.allowsMultipleSelection,
     "Actual chooser accepts a single file, not folder or multiple photos")
   chooser.cancel(nil);spin()

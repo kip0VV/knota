@@ -891,6 +891,10 @@ struct ProfilePageActions {
   private var draftBaseline: ProfilePageDraft?
   private var draftInitialPhoto: Data?
   private var editSession: UUID?
+  // A known local starting folder avoids reopening a remembered remote or
+  // unavailable folder; keep the same chooser and completion handler. Tests
+  // can supply their own synthetic folder without exposing personal photos.
+  var photoPickerDirectoryURL: URL? = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
   private var preparedPhoto: Data?
   private var cropGeneration = 0
   private var pendingCrop: DispatchWorkItem?
@@ -1469,8 +1473,15 @@ struct ProfilePageActions {
     guard let window,draft != nil,let session=editSession else{return}
     let panel=NSOpenPanel();panel.allowedContentTypes=[.image];panel.allowsMultipleSelection=false
     panel.canChooseDirectories=false;panel.canChooseFiles=true
+    if let directory=photoPickerDirectoryURL {
+      var isDirectory:ObjCBool=false
+      if directory.isFileURL && FileManager.default.fileExists(atPath:directory.path,isDirectory:&isDirectory) && isDirectory.boolValue {
+        panel.directoryURL=directory
+      }
+    }
     panel.beginSheetModal(for:window) { [weak self] response in
       guard let self,response == .OK,let url=panel.url,self.draft != nil,self.editSession==session else{return}
+      self.photoPickerDirectoryURL=url.deletingLastPathComponent()
       self.beginPhotoImport(from:url)
     }
   }

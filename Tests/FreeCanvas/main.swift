@@ -92,7 +92,12 @@ do {
   let workspace = notes.floatingWorkspace!
   let textNote = file
   let canvasFile = boardFile
-  let sidebarItem = mode!.items.first { $0.representedObject as? String == "sidebar" }!
+  guard let panels = mode?.items.first(where: { $0.title == "Панели" })?.submenu,
+        let sidebarItem = panels.items.first(where: { $0.representedObject as? String == "sidebar" }) else {
+    fatalError("Missing real View → Panels → Library command")
+  }
+  precondition(sidebarItem.target === workspace && sidebarItem.action == #selector(FloatingWorkspace.togglePanel(_:)),
+               "Library action is bound to the live workspace")
   let outer = notes.window.contentView!
   let edge = NSPoint(x: 8, y: outer.bounds.midY)
   workspace.setVisible("sidebar", false)

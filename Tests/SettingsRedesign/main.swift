@@ -904,6 +904,12 @@ func output(_ root:NSView,_ title:String){
   print("SETTINGS SEED RESULT: \(count) passed; 0 failed")
 }
 try MainActor.assumeIsolated {
+  // The harness calls the application's launch delegate explicitly. Complete
+  // NSApplication's own launch lifecycle as well, since AppKit's remote file
+  // and save panels require a registered/finished application session.
+  let nativeApplication=NSApplication.shared
+  nativeApplication.setActivationPolicy(.regular)
+  nativeApplication.finishLaunching()
   if CommandLine.arguments.contains("--profile-demo") {try runPrivateProfileDemo()}
   else if CommandLine.arguments.contains("--profile-seed") || CommandLine.arguments.contains("--profile-cold") {
     try runPrivateProfile(cold:CommandLine.arguments.contains("--profile-cold"))
