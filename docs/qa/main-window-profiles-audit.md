@@ -111,3 +111,9 @@
 Проверочная сборка Xcode Debug (без подписания, установки или упаковки): host + DateBoard + DayPlan — **BUILD SUCCEEDED**. [Лог](main-window-profiles/regressions/xcode-build.txt).
 
 BottomMapAcceptance на конечных исходниках: PASS216, затем два отдельных процесса PASS9 + PASS10 (всего 235). Сохранены высота/камера/композиция при возврате и cold restart, точная позиция чтения, реальные действия карты и отказ/сохранение/отмена при внешнем изменении, два окна и журнал undo. Системный chooser в этой среде недоступен для визуальной проверки — безопасно отменён; проверен тот же защищённый production switch. [Лог](main-window-profiles/regressions/bottom-map-final.txt).
+
+## CI f8061db (26.12, 21:50 местное время)
+
+[Quality CI 51975789907](https://github.com/kip0VV/knota/actions/runs/51975789907): 6 из 7 первичных jobs успешно, включая прежние LibraryTree и Navigation. [Native workspace job](https://github.com/kip0VV/knota/actions/runs/51975789907/job/160700717282) остановлен watchdog exit 124 ровно после PASS2 (`No pre-created profile; first-use starts offline`) и до `PROFILE MODAL OBSERVED`. Main-thread sample был записан на runner, но шаблон артефакта не включал этот файл; его стек недоступен. Поэтому точную причину IconServices не утверждаем.
+
+Устраняем потенциально блокирующий путь первого собственного диалога: вместо NSAlert с заранее запрошенным `alert.window` и сложным аксессуаром — обычный нативный NSPanel с теми же полями, настоящими кнопками, Return/Escape и удержанием target. Отдельное подтверждение подключения остаётся системным NSAlert. Тест использует тот же фактический target/action кнопки профиля, все 64 проверки и watchdog сохранены, добавлены контрольные этапы до/после вызова и выгрузка настоящего sample в лог/артефакт на таймауте. Компилятор проверен; повторный нативный сценарий не запускается поверх пользовательского интерактивного Preview. Новый точный CI обязателен.

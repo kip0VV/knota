@@ -215,6 +215,7 @@ jobs:
             build/profile-controls/*.png
             build/window-profile-qa/build.log
             build/window-profile-qa/native.log
+            build/window-profile-qa/timeout-sample.txt
             build/window-profile-qa/snapshots/*.png
             build/workspace-test-result.txt
             build/attachments-test-result.txt

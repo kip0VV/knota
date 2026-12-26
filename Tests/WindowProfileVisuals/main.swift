@@ -228,7 +228,10 @@ func driveProfileCreation(allowAttachment:Bool)->Bool {
   }
   RunLoop.current.add(timer,forMode:.modalPanel);RunLoop.current.add(timer,forMode:.common)
   defer{timer.invalidate()}
-  guard click("libraryProfile",w) else{return false}
+  guard let opener=button("libraryProfile",w),opener.isEnabled,let action=opener.action else{return false}
+  print("PROFILE FORM: dispatch actual footer button")
+  guard NSApp.sendAction(action,to:opener.target,from:opener) else{return false}
+  print("PROFILE FORM: footer action returned")
   return createdDialog && answeredLibrary && !timedOut
 }
 check(driveProfileCreation(allowAttachment:false),"Native first-use wizard can cancel actual library consent")

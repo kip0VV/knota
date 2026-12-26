@@ -41,6 +41,14 @@ except subprocess.TimeoutExpired:
     print("FAIL: native window/profile acceptance exceeded 180 seconds", flush=True)
     try:
         subprocess.run(["/usr/bin/sample", str(process.pid), "3", "1", "-file", sys.argv[1]], timeout=15, check=False)
+        # Preserve the actual blocked main-thread sample in the Actions log even
+        # if artifact upload later fails. The sample contains only fixture code.
+        from pathlib import Path
+        path = Path(sys.argv[1])
+        if path.is_file():
+            print("BEGIN NATIVE TIMEOUT SAMPLE", flush=True)
+            print(path.read_text(errors="replace")[:24000], flush=True)
+            print("END NATIVE TIMEOUT SAMPLE", flush=True)
     except (OSError, subprocess.TimeoutExpired):
         pass
     process.terminate()

@@ -15,6 +15,19 @@ struct ProfileHiddenWindow {
   let accessories: [(NSView, Bool)]
 }
 
+/// The profile editor is an application-owned form, not a system warning.
+/// Its native panel avoids eagerly laying out an accessory stack through NSAlert
+/// (which can enter IconServices before AppKit starts the modal run loop).
+/// The separate migration confirmation still uses the native NSAlert.
+@MainActor private final class LocalProfileFormActions: NSObject {
+  weak var panel: NSPanel?
+  @objc func accept(_ sender: Any?) {
+    guard panel?.makeFirstResponder(nil) == true else { return }
+    NSApp.stopModal(withCode: .alertFirstButtonReturn)
+  }
+  @objc func cancel(_ sender: Any?) { NSApp.stopModal(withCode: .alertSecondButtonReturn) }
+}
+
 @MainActor extension NotesApp {
   var localProfileFooter: (name: String, avatar: NSImage?)? {
     guard !profileAccessBlocked, let profile = localProfile else { return nil }
@@ -330,9 +343,15 @@ struct ProfileHiddenWindow {
   @objc func openLocalProfileEditor() {
     guard allowProfileContent(), !profileSetupBusy, let store = profileStore else { return }
     let previous = localProfile
-    let alert = makeKnotaAlert()
-    alert.messageText = previous == nil ? "Создать локальный профиль" : "Локальный профиль"
-    alert.informativeText = "Профиль хранится на этом Mac. Почта и сервер не нужны. Блокировка защищает окна knota, но не шифрует Markdown."
+    #if PROFILE_VISUALS
+    print("PROFILE FORM: construct native panel")
+    #endif
+    let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 410, height: 330),
+      styleMask: [.titled], backing: .buffered, defer: false)
+    panel.title = previous == nil ? "Создать локальный профиль" : "Локальный профиль"
+    panel.isReleasedWhenClosed = false
+    let explanation = NSTextField(wrappingLabelWithString: "Профиль хранится на этом Mac. Почта и сервер не нужны. Блокировка защищает окна knota, но не шифрует Markdown.")
+    explanation.textColor = ModernPalette.muted
     let name = NSTextField(frame: NSRect(x: 0, y: 0, width: 315, height: 26)); name.placeholderString = "Имя"; name.stringValue = previous?.displayName ?? ""
     name.setAccessibilityLabel("Имя профиля")
     let avatar = NSPopUpButton(frame: .zero, pullsDown: false); avatar.setAccessibilityLabel("Аватар профиля")
@@ -350,12 +369,38 @@ struct ProfileHiddenWindow {
     timeout.selectItem(withTag: previous?.autoLockMinutes ?? 0)
     let privacy = NSTextField(wrappingLabelWithString: "При включённой защите текст всегда скрыт в виджетах, чтобы не раскрыть его через системный кеш.")
     privacy.textColor = ModernPalette.muted; privacy.font = .systemFont(ofSize: 11)
-    let form = NSStackView(views: [name,avatar,enable,timeout,privacy]); form.orientation = .vertical; form.alignment = .leading; form.spacing = ModernSpacing.sm
-    form.frame = NSRect(x: 0, y: 0, width: 320, height: 155)
-    privacy.widthAnchor.constraint(lessThanOrEqualToConstant: 315).isActive = true
-    alert.accessoryView = form; alert.window.initialFirstResponder = name
-    alert.addButton(withTitle: previous == nil ? "Создать и подключить" : "Сохранить"); alert.addButton(withTitle: "Отмена")
-    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    let actions = LocalProfileFormActions(); actions.panel = panel
+    let accept = NSButton(title: previous == nil ? "Создать и подключить" : "Сохранить", target: actions, action: #selector(LocalProfileFormActions.accept(_:)))
+    accept.keyEquivalent = "\r"; accept.setAccessibilityIdentifier("profileFormAccept")
+    let cancel = NSButton(title: "Отмена", target: actions, action: #selector(LocalProfileFormActions.cancel(_:)))
+    cancel.keyEquivalent = "\u{1b}"; cancel.setAccessibilityIdentifier("profileFormCancel")
+    name.setAccessibilityIdentifier("profileDisplayName"); avatar.setAccessibilityIdentifier("profileAvatar")
+    enable.setAccessibilityIdentifier("profileProtectionEnabled"); timeout.setAccessibilityIdentifier("profileAutoLock")
+    let buttons = NSStackView(views: [cancel, accept]); buttons.orientation = .horizontal; buttons.spacing = ModernSpacing.sm
+    let form = NSStackView(views: [explanation,name,avatar,enable,timeout,privacy,buttons]); form.orientation = .vertical; form.alignment = .leading; form.spacing = ModernSpacing.md
+    let body = NSView(); panel.contentView = body; form.translatesAutoresizingMaskIntoConstraints = false; body.addSubview(form)
+    let inset = ModernSpacing.xl
+    NSLayoutConstraint.activate([
+      form.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: inset),
+      form.trailingAnchor.constraint(equalTo: body.trailingAnchor, constant: -inset),
+      form.topAnchor.constraint(equalTo: body.topAnchor, constant: inset),
+      form.bottomAnchor.constraint(lessThanOrEqualTo: body.bottomAnchor, constant: -inset),
+      explanation.widthAnchor.constraint(equalTo: form.widthAnchor), privacy.widthAnchor.constraint(equalTo: form.widthAnchor),
+      name.widthAnchor.constraint(equalTo: form.widthAnchor), avatar.widthAnchor.constraint(equalTo: form.widthAnchor),
+      timeout.widthAnchor.constraint(equalTo: form.widthAnchor), buttons.trailingAnchor.constraint(equalTo: form.trailingAnchor)
+    ])
+    panel.initialFirstResponder = name; panel.defaultButtonCell = accept.cell as? NSButtonCell
+    panel.center()
+    #if PROFILE_VISUALS
+    print("PROFILE FORM: enter native modal")
+    #endif
+    // Cocoa target/action does not retain its target. Keep it alive for the
+    // entire synchronous modal session, including optimized release builds.
+    let response = withExtendedLifetime(actions) { NSApp.runModal(for: panel) }; panel.orderOut(nil)
+    #if PROFILE_VISUALS
+    print("PROFILE FORM: modal returned", response.rawValue)
+    #endif
+    guard response == .alertFirstButtonReturn else { return }
     guard let avatarKey = avatar.selectedItem?.representedObject as? String else { return }
     let wantedLock = enable.state == .on, minutes = timeout.selectedTag()
     do {
@@ -364,6 +409,9 @@ struct ProfileHiddenWindow {
       } else {
         guard canCreateLocalProfile, !saveInProgress, floatingWorkspace?.flushPendingCanvases() != false else { throw ProfileSecurityFailure.busy }
         persistDraft()
+        #if PROFILE_VISUALS
+        print("PROFILE FORM: enter distinct migration confirmation")
+        #endif
         let consent = makeKnotaAlert(); consent.messageText = "Подключить текущую библиотеку?"
         consent.informativeText = "Создадим проверенную резервную копию папки «\(root.lastPathComponent)» и локальных данных. Ничего не перемещается и не загружается в интернет."
         consent.addButton(withTitle: "Подключить"); consent.addButton(withTitle: "Отмена")
