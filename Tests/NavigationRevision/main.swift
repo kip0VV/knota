@@ -73,14 +73,21 @@ func maps()->[NSWindow]{ NSApp.windows.filter{$0.isVisible && $0.identifier?.raw
 func makeMap(_ w:NSWindow){
   click("connectionsMapActions",w)
   var done=false
-  DispatchQueue.main.asyncAfter(deadline:.now()+0.12){
+  let deadline=ProcessInfo.processInfo.systemUptime+8
+  let timer=Timer(timeInterval:0.05,repeats:true){timer in
     guard let modal=NSApp.modalWindow,let content=modal.contentView else{return}
+    if ProcessInfo.processInfo.systemUptime>=deadline {timer.invalidate();NSApp.abortModal();return}
     let list=views(content)
     guard let field=list.compactMap({$0 as? NSTextField}).first(where:{$0.isEditable}),
-      let button=list.compactMap({$0 as? NSButton}).first(where:{$0.title=="Сохранить"}) else{return}
-    field.stringValue="Карта двух типов";done=true;button.performClick(nil)
+      let button=list.compactMap({$0 as? NSButton}).first(where:{$0.title=="Сохранить" && $0.isEnabled}),let command=button.action else{return}
+    field.stringValue="Карта двух типов";field.currentEditor()?.string=field.stringValue
+    print("MODAL ACTION: "+button.title)
+    done=NSApp.sendAction(command,to:button.target,from:button)
+    if done{timer.invalidate()}
   }
-  DispatchQueue.main.asyncAfter(deadline:.now()+2){if !done && NSApp.modalWindow != nil {NSApp.abortModal()}}
+  RunLoop.current.add(timer,forMode:.modalPanel)
+  RunLoop.current.add(timer,forMode:.common)
+  defer{timer.invalidate()}
   menu("Новая карта…");check(done,"Actual named map command confirmed")
 }
 

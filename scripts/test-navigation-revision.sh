@@ -25,4 +25,4 @@ esac
 xcrun swiftc -whole-module-optimization -num-threads 3 -swift-version 5 "${source_files[@]}" "$project_root/Tests/$suite/main.swift" \
   -framework Cocoa -framework WebKit -framework QuartzCore -framework Carbon -framework UserNotifications \
   -framework CoreML -framework EventKit -o "$test_app/Contents/MacOS/NavigationRevisionTests"
-"$test_app/Contents/MacOS/NavigationRevisionTests" "$@" 2>&1 | tee "$project_root/build/navigation-revision-test-result.txt"
+python3 -u "$project_root/scripts/run-native-test.py" --sample "$project_root/build/navigation-revision.sample.txt" -- "$test_app/Contents/MacOS/NavigationRevisionTests" "$@" 2>&1 | tee "$project_root/build/navigation-revision-test-result.txt"

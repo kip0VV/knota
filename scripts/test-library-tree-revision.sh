@@ -21,4 +21,4 @@ suite=LibraryTreeRevision
 xcrun swiftc -whole-module-optimization -num-threads 3 -swift-version 5 "${source_files[@]}" "$project_root/Tests/$suite/main.swift" \
   -framework Cocoa -framework WebKit -framework QuartzCore -framework Carbon -framework UserNotifications \
   -framework CoreML -framework EventKit -o "$test_app/Contents/MacOS/LibraryTreeRevisionTests"
-"$test_app/Contents/MacOS/LibraryTreeRevisionTests" "$@" 2>&1 | tee "$project_root/build/library-tree-revision-test-result.txt"
+python3 -u "$project_root/scripts/run-native-test.py" --sample "$project_root/build/library-tree-revision.sample.txt" -- "$test_app/Contents/MacOS/LibraryTreeRevisionTests" "$@" 2>&1 | tee "$project_root/build/library-tree-revision-test-result.txt"

@@ -92,7 +92,9 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: native-library-diagnostics
-          path: build/*test-result.txt
+          path: |
+            build/*test-result.txt
+            build/*.sample.txt
           if-no-files-found: warn
   macos_navigation:
     name: Native layout and navigation regressions
@@ -107,7 +109,9 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           name: native-navigation-diagnostics
-          path: build/*test-result.txt
+          path: |
+            build/*test-result.txt
+            build/*.sample.txt
           if-no-files-found: warn
   macos_resize:
     name: Native editor and reading resize regressions

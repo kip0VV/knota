@@ -225,15 +225,37 @@ check(graphSubmenu(moved) == nil,"folder context omits graph document command")
 let newChoice=graphSubmenu(ordinary)!.items.first(where:{$0.title=="Новая карта…"})!
 check(newChoice.representedObject as? [String:String] == ["path":"General.md","library":app.root.path,"map":"new"],
   "contextual graph action targets clicked document, not open editor")
-var named=false
-DispatchQueue.main.asyncAfter(deadline:.now()+0.12) {
-  guard let modal=NSApp.modalWindow, let content=modal.contentView,
-    let field=descendants(content).compactMap({$0 as? NSTextField}).first(where:{$0.isEditable}),
-    let button=descendants(content).compactMap({$0 as? NSButton}).first(where:{$0.title=="Сохранить"}) else {return}
-  field.stringValue="Материалы курса";named=true;button.performClick(nil)
+// Hosted AppKit can starve DispatchQueue.main while NSAlert runs its modal
+// run loop. Drive real enabled dialog buttons in that mode, with a deadline.
+func answerLibraryDialogs(_ expected:[(title:String,text:String?)],while action:()->Void)->Int {
+  var answered=0
+  weak var lastModal:NSWindow?
+  let deadline=ProcessInfo.processInfo.systemUptime+12
+  let timer=Timer(timeInterval:0.05,repeats:true){timer in
+    guard let modal=NSApp.modalWindow else{lastModal=nil;return}
+    if ProcessInfo.processInfo.systemUptime>=deadline {
+      print("MODAL TIMEOUT: " + expected.map(\.title).joined(separator:" → "))
+      timer.invalidate();NSApp.abortModal();return
+    }
+    guard answered<expected.count,modal !== lastModal,let content=modal.contentView else{return}
+    let wanted=expected[answered],list=descendants(content)
+    let buttons=list.compactMap{$0 as? NSButton}
+    let button=wanted.title=="<error>" ? buttons.first(where:{["OK","ОК","Хорошо"].contains($0.title) && $0.isEnabled}) : buttons.first(where:{$0.title==wanted.title && $0.isEnabled})
+    guard let button,let command=button.action else{return}
+    if let text=wanted.text {
+      guard let field=list.compactMap({$0 as? NSTextField}).first(where:{$0.isEditable}) else{return}
+      field.stringValue=text;field.currentEditor()?.string=text
+    }
+    lastModal=modal;answered+=1
+    print("MODAL ACTION: "+button.title)
+    if !NSApp.sendAction(command,to:button.target,from:button){answered-=1;lastModal=nil}
+  }
+  RunLoop.current.add(timer,forMode:.modalPanel)
+  RunLoop.current.add(timer,forMode:.common)
+  defer{timer.invalidate()}
+  action();return answered
 }
-DispatchQueue.main.asyncAfter(deadline:.now()+2){if !named && NSApp.modalWindow != nil {NSApp.abortModal()}}
-invokeGraphChoice(newChoice)
+let named=answerLibraryDialogs([(title:"Сохранить",text:"Материалы курса")]){invokeGraphChoice(newChoice)}==1
 let workspace=app.floatingWorkspace!
 wait("new named map opened full-size from library context"){workspace.isFullGraphVisible && workspace.fullGraphController?.session?.record.name=="Материалы курса"}
 check(named,"native name dialog accepted")
@@ -267,14 +289,7 @@ check(graph.session?.record==combined,"duplicate board is idempotent as well")
 app.showNotesFromLibrary();spin();app.openNote(movedDeep);spin()
 let cancelSourceBytes=try Data(contentsOf:movedDeep)
 let cancelChoice=graphSubmenu(movedDeep)!.items.first(where:{$0.title=="Новая карта…"})!
-var cancelled=false
-DispatchQueue.main.asyncAfter(deadline:.now()+0.12){
-  guard let modal=NSApp.modalWindow,let content=modal.contentView,
-    let button=descendants(content).compactMap({$0 as? NSButton}).first(where:{$0.title=="Отмена"}) else {return}
-  cancelled=true;button.performClick(nil)
-}
-DispatchQueue.main.asyncAfter(deadline:.now()+2){if !cancelled && NSApp.modalWindow != nil {NSApp.abortModal()}}
-invokeGraphChoice(cancelChoice)
+let cancelled=answerLibraryDialogs([(title:"Отмена",text:nil)]){invokeGraphChoice(cancelChoice)}==1
 let catalog=try ConnectionsMapStore(root:root).load().catalog
 check(cancelled && !workspace.isFullGraphVisible && catalog.maps==[combined],"cancelling new map leaves existing library and map unchanged")
 check((try? Data(contentsOf:movedDeep))==cancelSourceBytes,"cancelled new map assigns no document ID")
@@ -456,30 +471,7 @@ let fixtureMover: (URL) throws -> Void = { url in
 }
 app.moveLibraryItemToTrash = fixtureMover
 func answerTrashAlerts(_ expected: [String], while action: () -> Void) {
-  var answered = 0
-  var done = false
-  let deadline = Date().addingTimeInterval(6)
-  func respond() {
-    guard !done else { return }
-    if Date() > deadline {
-      if NSApp.modalWindow != nil { NSApp.abortModal() }
-      return
-    }
-    if answered < expected.count, let modal = NSApp.modalWindow, let content = modal.contentView {
-      let buttons = descendants(content).compactMap { $0 as? NSButton }
-      let wanted = expected[answered]
-      let button = wanted == "<error>" ? buttons.first(where: { ["OK", "ОК", "Хорошо"].contains($0.title) })
-        : buttons.first(where: { $0.title == wanted })
-      if let button {
-        answered += 1
-        button.performClick(nil)
-      }
-    }
-    DispatchQueue.main.asyncAfter(deadline: .now()+0.08, execute: respond)
-  }
-  DispatchQueue.main.asyncAfter(deadline: .now()+0.08, execute: respond)
-  action()
-  done = true
+  let answered=answerLibraryDialogs(expected.map{(title:$0,text:nil)},while:action)
   check(answered == expected.count, "Actual trash alert sequence: " + expected.joined(separator: " → "))
 }
 func trashMenuAction(_ url: URL, answers: [String]) {
