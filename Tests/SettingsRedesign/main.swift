@@ -903,15 +903,35 @@ func output(_ root:NSView,_ title:String){
   defaults.synchronize();w.orderOut(nil)
   print("SETTINGS SEED RESULT: \(count) passed; 0 failed")
 }
-try MainActor.assumeIsolated {
-  // The harness calls the application's launch delegate explicitly. Complete
-  // NSApplication's own launch lifecycle as well, since AppKit's remote file
-  // and save panels require a registered/finished application session.
-  let nativeApplication=NSApplication.shared
-  nativeApplication.setActivationPolicy(.regular)
-  nativeApplication.finishLaunching()
-  if CommandLine.arguments.contains("--profile-demo") {try runPrivateProfileDemo()}
+/// Only exercised after profile-seed FAILURE. It uses a bare AppKit window,
+/// no NotesApp or profile page, the same LaunchServices runner and real remote
+/// file-panel service. Its success NEVER overrides the failed product check.
+@MainActor func runNativeFilePanelDiagnostic() throws {
+  let w=NSWindow(contentRect:NSRect(x:100,y:100,width:480,height:300),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+  w.isReleasedWhenClosed=false; w.title="Synthetic native chooser diagnostic"
+  qaRequestPanelForeground(w,label:"MINIMAL PANEL")
+  let started=Date()
+  let panel=NSOpenPanel()
+  panel.canChooseFiles=true;panel.canChooseDirectories=false;panel.allowsMultipleSelection=false
+  panel.directoryURL=fixture
+  var response:NSApplication.ModalResponse?
+  print("MINIMAL PANEL BEGIN native NSOpenPanel, no Knota controllers")
+  panel.beginSheetModal(for:w){ value in response=value }
+  print("MINIMAL PANEL ACTION RETURNED after \(Date().timeIntervalSince(started))s attached=\(String(describing:w.attachedSheet?.className)) visible=\(panel.isVisible)")
+  wait("Bare AppKit NSOpenPanel is visible and attached to its real window",timeout:20){ w.attachedSheet===panel && panel.sheetParent===w && panel.isVisible }
+  panel.cancel(nil)
+  wait("Bare AppKit panel sends Cancel and detaches"){w.attachedSheet==nil && response == .cancel}
+  w.orderOut(nil)
+}
+
+@MainActor func runRequestedChecks() throws {
+  if CommandLine.arguments.contains("--profile-photo-probe") {try runNativeFilePanelDiagnostic()}
+  else if CommandLine.arguments.contains("--profile-demo") {try runPrivateProfileDemo()}
   else if CommandLine.arguments.contains("--profile-seed") || CommandLine.arguments.contains("--profile-cold") {
     try runPrivateProfile(cold:CommandLine.arguments.contains("--profile-cold"))
   } else { try run() }
+}
+
+try MainActor.assumeIsolated {
+  try qaRunNativeChecks({ try runRequestedChecks() },count:{count})
 }

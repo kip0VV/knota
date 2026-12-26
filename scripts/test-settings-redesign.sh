@@ -23,7 +23,7 @@ for path in sorted(files,key=lambda p:p.relative_to(root).as_posix()):
 print("Production sources and renderer resources SHA256:",digest.hexdigest())
 PYTHON
 source "$project/scripts/qa-native-build.sh"
-qa_swiftc "$project" -whole-module-optimization -num-threads 2 -swift-version 5 "${files[@]}" "$project/Tests/SettingsRedesign/main.swift" "$project/Tests/SettingsRedesign/PrivateProfileFlow.swift" \
+qa_swiftc "$project" -whole-module-optimization -num-threads 2 -swift-version 5 "${files[@]}" "$project/Tests/SettingsRedesign/main.swift" "$project/Tests/SettingsRedesign/PrivateProfileFlow.swift" "$project/Tests/QA/LaunchServicesHarness.swift" \
   -framework Cocoa -framework WebKit -framework QuartzCore -framework Carbon -framework UserNotifications \
   -framework CoreML -framework EventKit -framework Security -framework LocalAuthentication -o "$app/Contents/MacOS/SettingsRedesign" 2>&1 | tee "$out/build.log"
 settingsFixture="$(mktemp -d /tmp/KnotaSettingsRedesign-XXXXXXXX)"
@@ -40,6 +40,13 @@ cleanup() {
 trap cleanup EXIT
 run() {
   local name="$1";shift
+  if [[ "$name" == profile-seed || "$name" == profile-cold || "$name" == profile-photo-probe ]]; then
+    # The native file chooser uses an AppKit service; launch the isolated
+    # bundle via LaunchServices as a real foreground application.
+    python3 -u "$project/scripts/qa/run-native-launchservices.py" \
+      --app "$app" --output "$out" --suite profile --name "$name" --timeout 240 2>&1 | tee "$out/$name.log"
+    return
+  fi
   python3 -u - "$out/$name.sample.txt" "$app/Contents/MacOS/SettingsRedesign" "$@" <<'PYTHON' 2>&1 | tee "$out/$name.log"
 import subprocess,sys,pathlib
 process=subprocess.Popen(sys.argv[2:])
@@ -74,5 +81,13 @@ fi
 export KNOTA_SETTINGS_FIXTURE="$settingsFixture"
 run seed && run cold --cold || exitCode=$?
 export KNOTA_SETTINGS_FIXTURE="$profileFixture"
-run profile-seed --profile-seed && run profile-cold --profile-cold || exitCode=$?
+if run profile-seed --profile-seed; then
+  run profile-cold --profile-cold || exitCode=$?
+else
+  exitCode=$?
+  # Independent AppKit/XPC diagnostic only if the actual profile run failed.
+  # Its result cannot turn the product failure into a pass.
+  echo "Running independent native file-panel diagnostic after profile-seed failure"
+  run profile-photo-probe --profile-photo-probe || true
+fi
 exit "$exitCode"

@@ -894,7 +894,10 @@ private final class FixtureAuthentication:ProfileSecurityAuthenticating {
   // Bring the real AppKit window forward immediately before using the remote
   // native open/save-panel service. Start in the already created synthetic
   // directory, never in a remembered user location.
-  NSApp.activate(ignoringOtherApps:true);w.makeKeyAndOrderFront(nil);spin(0.3)
+  NSApp.activate(ignoringOtherApps:true);w.makeKeyAndOrderFront(nil)
+  if ProcessInfo.processInfo.environment["KNOTA_QA_LAUNCH_TOKEN"] != nil {
+    qaRequestPanelForeground(w,label:"PHOTO CHOOSER")
+  } else {spin(0.3)}
   let chooserStarted=Date()
   print("PHOTO CHOOSER BEGIN active=\(NSApp.isActive) key=\(w.isKeyWindow) initialDirectory=\(fixture.path)")
   click("profile.edit.photo.choose",host)

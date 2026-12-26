@@ -27,7 +27,7 @@ if restartSeed || restartCheck {
 let root=fixture.appendingPathComponent("Учебная библиотека",isDirectory:true)
 if !restartCheck {try fm.createDirectory(at:root,withIntermediateDirectories:true)}
 if restartCheck {let v=try root.resourceValues(forKeys:[.isDirectoryKey,.isSymbolicLinkKey]);precondition(v.isDirectory==true && v.isSymbolicLink != true && root.resolvingSymlinksInPath().deletingLastPathComponent().path==fixture.path)}
-defer {
+func cleanFixture() {
   if !restartSeed { defaults.removePersistentDomain(forName:domain);try? fm.removeItem(at:fixture) }
 }
 var passed=0, failed=0, captured=0, webCaptures=0
@@ -47,9 +47,10 @@ func spin(_ t:Double=0.18){RunLoop.current.run(until:Date().addingTimeInterval(t
 func descendants(_ v:NSView)->[NSView]{[v]+v.subviews.flatMap(descendants)}
 // Regression for the sampled hosted-Intel deadlock: the real NSAlert view
 // must draw an explicit bundled bitmap, not an NSISIconImageRep (XPC-backed).
-if !restartSeed && !restartCheck {
-  MainActor.assumeIsolated {
+@MainActor func alertIconRegression() {
+  print("ALERT REGRESSION BEGIN: actual NSAlert init via makeKnotaAlert()")
   let alert=makeKnotaAlert()
+  print("ALERT REGRESSION CONSTRUCTED: actual NSAlert returned")
   alert.messageText="Проверка подтверждения"
   alert.addButton(withTitle:"Отмена")
   alert.layout()
@@ -58,7 +59,6 @@ if !restartSeed && !restartCheck {
   let images=descendants(alert.window.contentView!).compactMap{$0 as? NSImageView}.compactMap(\.image)
   check(images.contains(where:{$0 === alert.icon}) && images.allSatisfy{$0.representations.allSatisfy{$0 is NSBitmapImageRep}},
     "Actual native alert content draws the supplied bitmap with no lazy system icon")
-  }
 }
 func surfaces(_ w:NSWindow)->[NSView]{
   (w.contentView.map(descendants) ?? []) + (w.styleMask.contains(.titled) ? w.titlebarAccessoryViewControllers.flatMap{descendants($0.view)} : [])
@@ -152,6 +152,22 @@ struct RestartExpected: Codable {
   let composition: Data
   let note: Data
 }
+func pick(_ trigger:String,_ owner:NSWindow,query:String,choose:Bool=true)->Bool{
+  guard click(trigger,owner),wait("Search popup displayed",{liveWindow("connectionsChoiceSearch") != nil}),
+    let pop=liveWindow("connectionsChoiceSearch"),let field=find("connectionsChoiceSearch",pop) as? NSSearchField,
+    let table=find("connectionsChoiceResults",pop) as? NSTableView else{return false}
+  pop.makeFirstResponder(field);spin(0.08);field.stringValue=query;field.currentEditor()?.string=query
+  if let action=field.action {_=NSApp.sendAction(action,to:field.target,from:field)};spin()
+  check(table.numberOfRows==1,"Unique search choice: "+query);guard table.numberOfRows==1 else{return false}
+  if query.contains("Дополнительная карта B") {capture(pop,"12a-map-picker")}
+  table.selectRowIndexes(IndexSet(integer:0),byExtendingSelection:false)
+  // Actual field editor's keyboard dispatcher, not direct model mutation.
+  if let editor=field.currentEditor() as? NSTextView,let delegate=field.delegate {
+    let action:Selector=choose ? #selector(NSResponder.insertNewline(_:)):#selector(NSResponder.cancelOperation(_:))
+    check(delegate.control?(field,textView:editor,doCommandBy:action)==true,"Return/Escape handled in actual search control")
+  } else{check(false,"Search retains a field editor");return false}
+  spin();return wait("Picker closes after keyboard command"){liveWindow("connectionsChoiceSearch")==nil}
+}
 func restartCase() throws {
   let note=root.appendingPathComponent("Restart Roadmap.md")
   let target=root.appendingPathComponent("Restart Python.md")
@@ -227,9 +243,38 @@ func restartCase() throws {
     print("BOTTOM MAP RESTART CHECK: \(passed) passed, \(failed) failed")
   }
 }
+@MainActor func nativeAlertDiagnostic() {
+  let window=NSWindow(contentRect:NSRect(x:100,y:100,width:480,height:300),styleMask:[.titled,.closable],backing:.buffered,defer:false)
+  window.isReleasedWhenClosed=false;window.title="Synthetic native alert diagnostic"
+  qaRequestPanelForeground(window,label:"MINIMAL ALERT")
+  let started=Date()
+  print("MINIMAL ALERT BEGIN: actual bare NSAlert.init (no Knota controller or icon override)")
+  let alert=NSAlert()
+  print("MINIMAL ALERT CONSTRUCTED after \(Date().timeIntervalSince(started))s")
+  alert.messageText="Synthetic native alert diagnostic"
+  alert.addButton(withTitle:"Cancel")
+  alert.layout()
+  var response:NSApplication.ModalResponse?
+  alert.beginSheetModal(for:window){value in response=value}
+  require(wait("Bare AppKit NSAlert sheet is visible and attached",timeout:20){
+    window.attachedSheet===alert.window && alert.window.sheetParent===window && alert.window.isVisible
+  },"Actual NSAlert sheet")
+  alert.buttons[0].performClick(nil)
+  require(wait("Actual native alert button dismisses the sheet"){window.attachedSheet==nil && response == .alertFirstButtonReturn},"Actual NSAlert dismissal")
+  window.orderOut(nil)
+}
+@MainActor func runBottomMapChecks() throws {
+  defer {cleanFixture()}
+  if CommandLine.arguments.contains("--alert-probe") {
+    nativeAlertDiagnostic()
+    if failed>0 {exit(1)}
+    return
+  }
+  if !restartSeed && !restartCheck {alertIconRegression()}
 if restartSeed || restartCheck {
   try restartCase()
-  exit(failed>0 ? 1:0)
+  if failed>0 {exit(1)}
+  return
 }
 
 let roadID=UUID(),pythonID=UUID(),thirdID=UUID(),missingID=UUID(),ambiguousID=UUID()
@@ -302,22 +347,6 @@ check(near(g[0],original[0]) && near(g[2],original[2]) && near(g[4],original[4],
 check(lower.currentDocumentID==roadID && lower.document.cards.contains{$0.noteID==roadID},"Initial chosen map contains current document")
 check(try Data(contentsOf:store.file)==mapBytes,"Opening makes no data writes")
 capture(w,"02-open-bottom-map",preview:preview)
-func pick(_ trigger:String,_ owner:NSWindow,query:String,choose:Bool=true)->Bool{
-  guard click(trigger,owner),wait("Search popup displayed",{liveWindow("connectionsChoiceSearch") != nil}),
-    let pop=liveWindow("connectionsChoiceSearch"),let field=find("connectionsChoiceSearch",pop) as? NSSearchField,
-    let table=find("connectionsChoiceResults",pop) as? NSTableView else{return false}
-  pop.makeFirstResponder(field);spin(0.08);field.stringValue=query;field.currentEditor()?.string=query
-  if let action=field.action {_=NSApp.sendAction(action,to:field.target,from:field)};spin()
-  check(table.numberOfRows==1,"Unique search choice: "+query);guard table.numberOfRows==1 else{return false}
-  if query.contains("Дополнительная карта B") {capture(pop,"12a-map-picker")}
-  table.selectRowIndexes(IndexSet(integer:0),byExtendingSelection:false)
-  // Actual field editor's keyboard dispatcher, not direct model mutation.
-  if let editor=field.currentEditor() as? NSTextView,let delegate=field.delegate {
-    let action:Selector=choose ? #selector(NSResponder.insertNewline(_:)):#selector(NSResponder.cancelOperation(_:))
-    check(delegate.control?(field,textView:editor,doCommandBy:action)==true,"Return/Escape handled in actual search control")
-  } else{check(false,"Search retains a field editor");return false}
-  spin();return wait("Picker closes after keyboard command"){liveWindow("connectionsChoiceSearch")==nil}
-}
 if ws.bottomMapView?.currentMapID != primary.id {require(pick("bottomConnectionsMapPicker",w,query:"Учебная карта A"),"Select first named map")}
 func select(_ card:UUID,_ canvas:ConnectionsMapCanvas,count:Int=1)->Bool{
   guard let r=canvas.cardRect(id:card) else{return false}
@@ -879,3 +908,8 @@ check(originals.allSatisfy{(try? Data(contentsOf:$0.0))==$0.1},"Original fixture
 w.orderOut(nil)
 print("BOTTOM MAP QA: \(passed) passed, \(failed) failed, captures=\(captured), WebKit pixel composites=\(webCaptures)")
 if failed>0{exit(1)}
+
+}
+try MainActor.assumeIsolated {
+  try qaRunNativeChecks({ try runBottomMapChecks() },count:{passed})
+}
