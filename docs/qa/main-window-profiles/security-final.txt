@@ -1,0 +1,31 @@
+PASS: cold entry locked without reading Keychain or requesting UI
+PASS: cancel does not reveal contents
+PASS: unavailable Keychain credential does not reveal contents
+PASS: successful system adapter unlocks this profile only
+PASS: write failure retains dirty editor, without publishing an empty screen
+PASS: no early auto-lock
+PASS: failed automatic save reported, dirty contents retained
+PASS: overdue lock retries without losing deadline or spamming failure
+PASS: auto-lock covers immediately after save/modal release, not after another five minutes
+PASS: manual-only policy never auto-locks
+PASS: explicit lock works independently of idle policy
+PASS: disabling protection requires successful authentication
+PASS: authenticated disable releases widget gate before refreshing content
+PASS: opt-in scrubs widget data before storing policy
+PASS: inactive owner cannot unlock
+PASS: missing gate hides legacy snapshots
+PASS: explicit legacy activation clears unknown old snapshots
+PASS: legacy identity survives reopening without an account or profile
+PASS: legacy library switch preserves principal and changes scope
+PASS: valid same-owner closed-host completion works
+PASS: old profile intent cannot change another owner's navigation
+PASS: all four kinds' three payloads removed
+PASS: date list and canvas provider input contains no content even if old bytes reappear
+PASS: favorites provider input contains no content even if old bytes reappear
+PASS: day plan provider input contains neither tasks nor owner key while private
+PASS: all stale intents denied; pending journal not lost
+PASS: racing publisher cannot retain its snapshot after opt-in
+PASS: corrupt policy fails closed
+PASS: new owner can start only with clean snapshots
+PASS: named profile cannot downgrade to legacy, even if its manifest disappears
+PROFILE SECURITY: 30 behavioral checks; system credential dialog and WidgetKit desktop delivery NOT exercised.

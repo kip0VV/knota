@@ -17,7 +17,9 @@
 
 Используем [GitHub Flow](https://docs.github.com/en/get-started/using-github/github-flow): короткая ветка, PR в `main`, проверка, squash merge, удаление только слитой рабочей ветки. Для одного сопровождающего отдельная постоянная ветка `develop` и обязательное одобрение от другого аккаунта не нужны. Старые коммиты и теги не переписываем.
 
-Правило для `main` в GitHub должно требовать PR, запрещать force push и удаление ветки. Обязательные проверки должны сначала успешно отчитаться в реальном PR: `Repository conventions`, `Export and Markdown regression tests`, `Native application build and regression tests`. Не делай обязательным `Project CI`: он публикует демонстрационный каталог при обновлении `main`. Политику включай отдельно, чтобы не оставить единственного сопровождающего без возможности объединить PR. [Правила GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
+Правило для `main` в GitHub должно требовать PR, запрещать force push и удаление ветки. Обязательная проверка `Quick quality checks` должна сначала успешно отчитаться в реальном PR. Она проверяет метаданные, Markdown и экспорт на Linux. Не делай обязательным `Project CI`: он публикует демонстрационный каталог при обновлении `main`. Политику включай отдельно, чтобы не оставить единственного сопровождающего без возможности объединить PR. [Правила GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets).
+
+Нативные проверки текущего релиза запускаются локально на Mac единой командой `./scripts/test-current-release.sh` (точечно — `--only <сценарий>`). Автоматический CI больше не запускает macOS jobs: из-за доказанного сбоя системных сервисов hosted Intel и решения владельца оставлена короткая обязательная портативная проверка. Нативные assertions сохранены; локальная приёмка и совместимость описываются отдельно, а не выдаются за зелёный CI. См. [актуальный набор и карту покрытия](testing.md).
 
 ## Когда нужен выпуск
 

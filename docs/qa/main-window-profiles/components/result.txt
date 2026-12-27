@@ -1,0 +1,6 @@
+ProfilePresentation — 140/140 passed on native macOS (synthetic data).
+Images: real ConnectionsChoicePopup, 1 map, 300×129 pt @2×, light + dark.
+Standalone run used the production presentation components and Tests/ProfilePresentation/main.swift; not a full app or WidgetKit run.
+Menu open/neutral pixels and accessibility-expanded independently of toggle; actual Escape, Return, creation, outside click, key window change, lock dismissal, 0/1/45 rows; verified in both themes.
+Measured system/default/palette/custom colors, extreme colors, 3:1 normal and 4.5:1 enhanced indicator, ≥4.5:1 text, generated 8-bit CSS against actual backgrounds. Enhanced contrast was tested by passing the mode to the actual color resolver, without changing this Mac's system preferences.
+Not claimed: VoiceOver speech, live change to system Increase Contrast, or full-application integration in this component report. Reproduce in full checkout: bash scripts/test-controls-audit.sh --profile-presentation.

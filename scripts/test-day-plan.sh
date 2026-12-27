@@ -18,7 +18,8 @@ PLIST
 cp "$root"/Resources/*.js "$root"/Resources/*.css "$test_app/Contents/Resources/"
 source_files=()
 while IFS= read -r -d '' source_file; do source_files+=("$source_file"); done < <(find "$root/Sources" -name '*.swift' ! -name main.swift -print0)
-xcrun swiftc -swift-version 5 "${source_files[@]}" "$root/Tests/DayPlan/main.swift" \
+source "$root/scripts/qa-native-build.sh"
+qa_swiftc "$root" -swift-version 5 "${source_files[@]}" "$root/Tests/DayPlan/main.swift" \
   -framework Cocoa -framework WebKit -framework QuartzCore -framework Carbon -framework UserNotifications \
   -framework CoreML -framework EventKit -o "$test_app/Contents/MacOS/DayPlanTests"
 "$test_app/Contents/MacOS/DayPlanTests"

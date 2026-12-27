@@ -109,7 +109,7 @@ extension NotesApp {
         prefix = selected.contains("\n") ? "```\n" : "`"
         suffix = selected.contains("\n") ? "\n```" : "`"
       default:
-        let alert = NSAlert()
+        let alert = makeKnotaAlert()
         alert.messageText = "Добавить ссылку"
         alert.informativeText = "Введи адрес страницы"
         let address = NSTextField(frame: NSRect(x: 0, y: 0, width: 360, height: 26))

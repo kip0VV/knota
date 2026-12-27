@@ -1,0 +1,71 @@
+Integrated development snapshot, before final title-width visual correction; not a final CI commit.
+
+PASS 1: Isolated application index ready
+PASS 2: Map closed by default
+PASS 3: Actual WebKit road map content rendered
+QA real screen recording preflight: false
+CAPTURE 01-main-dark.png
+SCENE 01-main-dark content (1160.0, 760.0) frame (1160.0, 792.0) WebKit probe [812.0, 632.0, 760.0, 4981.0, -22.1875]
+CAPTURE 02-library-hidden.png
+SCENE 02-library-hidden content (1160.0, 760.0) frame (1160.0, 792.0) WebKit probe [1088.0, 632.0, 760.0, 4981.0, -22.1875]
+CAPTURE 03-document-menu.png
+POP 03-document-menu frame (233.0, 390.0)
+ACTION_ROWS В избранное | Закрепить заметку |  | Переименовать… | Переместить в… |  | Вид текста | Режим фокуса | Оглавление |  | Вынести в отдельное окно | История изменений… | Экспорт PDF… |  | Другие действия |  | Переместить в Корзину…
+CAPTURE 04-bottom-map.png
+SCENE 04-bottom-map content (1160.0, 760.0) frame (1160.0, 792.0) WebKit probe [812.0, 385.0, 760.0, 4981.0, -22.1875]
+CAPTURE 05-map-picker.png
+POP 05-map-picker frame (300.0, 234.0)
+PASS 4: Actual target rendered after map navigation
+PASS 5: Correct UUID
+PASS 6: Back resolves original note and location
+PASS 7: Restored middle paragraph
+PASS 8: Forward target rendered
+PASS 9: Forward navigation
+PASS 10: Source restored after forward
+PASS 11: Actual dropdown selection: Новое окно той же карты
+PASS 12: Independent real map window
+PASS 13: Return from full graph retains middle of exact note
+PASS 14: Separate graph window did not reset reading
+CAPTURE 06-main-light.png
+SCENE 06-main-light content (1160.0, 760.0) frame (1160.0, 792.0) WebKit probe [812.0, 632.0, 760.0, 4981.0, -22.1875]
+CAPTURE 07-compact-light.png
+SCENE 07-compact-light content (640.0, 430.0) frame (640.0, 462.0) WebKit probe [568.0, 302.0, 520.0, 6853.0, -22.1875]
+CAPTURE 08-profile-menu.png
+POP 08-profile-menu frame (240.0, 161.0)
+CAPTURE 09-appearance-settings.png
+POP 09-appearance-settings frame (900.0, 682.0)
+PASS 15: Actual dropdown selection: Синий
+PASS 16: Real accent menu persists to this profile's registry
+PASS 17: Existing settings preview and main editor both adopt the saved color
+CAPTURE 09b-selected-profile-accent.png
+POP 09b-selected-profile-accent frame (900.0, 682.0)
+PASS 18: Actual dropdown selection: По умолчанию
+PASS 19: Restart reader sees the restored default
+PASS 20: Actual dropdown selection: Вынести в отдельное окно
+PASS 21: Document title's separate-window command actually exposes a reader/editor
+PASS 22: Separate reader shows actual source file
+PASS 23: Exact source in separate note window
+CAPTURE 12-independent-reading.png
+PASS 24: Closing additional note window keeps source in original
+PASS 25: Global indexed search over the hidden library
+PASS 26: Unique title result on synthetic library
+CAPTURE 11-global-search.png
+POP 11-global-search frame (460.0, 300.0)
+PASS 27: Escape preserves active document and hidden library
+PASS 28: Enrolled fixture controller via injected local authenticator
+PASS 29: Enrollment did not lock current window prematurely
+PASS 30: Detached source still opens after profile enrollment
+PASS 31: Actual dropdown selection: Заблокировать профиль
+PASS 32: Main and settings windows hidden before unlock
+PASS 33: Real detached note is hidden and redacted while locked
+CAPTURE 10-profile-locked.png
+POP 10-profile-locked frame (440.0, 332.0)
+PASS 34: Stale direct document-open route cannot bypass lock
+PASS 35: Lock content contains no private fixture titles/text
+PASS 36: Cancelled authentication retains shield
+PASS 37: Authorised synthetic response restores access
+PASS 38: Only fixture authorization performed
+PASS 39: Unlock preserves exact open test document
+PASS 40: Successful unlock restores the actual detached note
+PASS 41: Every synthetic document unchanged
+RESULT: 41 passed, 0 failed, 13 native screenshots, 6 with real WebKit pixels

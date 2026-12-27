@@ -1,0 +1,20 @@
+Latest source QA module fingerprint (Swift):
+a9aadfce07cdfaec27e79fe93316869f40de8e959d3d09847996956408885387
+PASS ProfilePresentation: 312 checks (native popups, AX/keyboard, adaptive lists, annual fixed-size calendar, custom/system accent contrast).
+PASS 32: Real pointer click on passive settings content removes stuck focus, not selected value or accessible keyboard ring
+PASS 34: Actual Left keyboard action still selects the other contrast choice and retains focus
+PASS 220: Real pointer click on passive settings content removes stuck focus, not selected value or accessible keyboard ring
+PASS 222: Actual Left keyboard action still selects the other contrast choice and retains focus
+SETTINGS SEED RESULT: 603 passed; 0 failed
+SETTINGS COLD RESULT: 46 passed; 0 failed
+** BUILD SUCCEEDED **
+
+
+Release candidate 0.13.0 (83): signed host + both extensions verified; local install and running bundle confirmed.
+Latest focused reruns using the same production Swift module:
+ControlsAudit 148/148
+NativeMaterials 92/92 + two independent cold reopen passes 10/10 each
+ReadingLibraryResize 192/192
+DayPlan 83/83
+Export 12/12; Attachments 35/35; Markdown math and colors PASS; metadata PASS.
+Full current PR CI pending.

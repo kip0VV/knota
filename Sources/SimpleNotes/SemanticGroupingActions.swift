@@ -85,7 +85,7 @@ extension NotesApp {
 
   func previewSemanticGrouping(_ plan: SemanticGroupingPlan) {
     guard !plan.moves.isEmpty else {
-      let alert = NSAlert()
+      let alert = makeKnotaAlert()
       alert.messageText = "Нет заметок для группировки"
       alert.informativeText = plan.snapshot.candidates.isEmpty
         ? "Нет непустых заметок без папки, доступных для группировки. Флаг «Не группировать» можно снять через правую кнопку мыши или касание двумя пальцами."
@@ -103,11 +103,11 @@ extension NotesApp {
   }
 
   func makeSemanticGroupingPreview(_ plan: SemanticGroupingPlan) -> NSAlert {
-    let alert = NSAlert()
+    let alert = makeKnotaAlert()
     alert.messageText = "Группировка по смыслу"
     alert.informativeText = "Будет перемещено заметок: \(plan.moves.count). Новых папок: \(plan.newFolders.count).\nСуществующие папки не перегруппировываются. Отмеченные и несхожие заметки остаются на месте."
-    let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 580, height: 300))
-    scroll.hasVerticalScroller = true
+    let scroll = OverlayThumbScrollView(frame: NSRect(x: 0, y: 0, width: 580, height: 300))
+    scroll.installOverlayThumb()
     scroll.borderType = .bezelBorder
     let text = NSTextView(frame: scroll.bounds)
     text.isEditable = false

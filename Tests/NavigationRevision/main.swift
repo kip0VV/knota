@@ -6,7 +6,7 @@ precondition(Bundle.main.bundleIdentifier == domain)
 let defaults=UserDefaults.standard, manager=FileManager.default
 var checks=0
 func check(_ value:@autoclosure () throws->Bool,_ message:String,line:UInt=#line) {
-  do {guard try value() else{fatalError("FAIL NavigationRevision \(line): \(message)")};checks+=1}
+  do {guard try value() else{fatalError("FAIL NavigationRevision \(line): \(message)")};checks+=1;print("PASS: " + message)}
   catch {fatalError("FAIL NavigationRevision \(line): \(message) — \(error)")}
 }
 func spin(_ t:Double=0.25){RunLoop.current.run(until:Date().addingTimeInterval(t))}
@@ -17,8 +17,8 @@ func wait(_ message:String,timeout:Double=5,_ condition:()->Bool){
 }
 func views(_ v:NSView)->[NSView]{[v]+v.subviews.flatMap(views)}
 func find(_ id:String,_ w:NSWindow, visible:Bool=true)->NSView?{
-  let list=(w.contentView.map(views) ?? []) + w.titlebarAccessoryViewControllers.flatMap{views($0.view)}
-  return list.first{$0.identifier?.rawValue==id && (!visible || !$0.isHiddenOrHasHiddenAncestor) && $0.window===w}
+  let list=(w.contentView.map(views) ?? []) + (w.styleMask.contains(.titled) ? w.titlebarAccessoryViewControllers.flatMap{views($0.view)} : [])
+  return list.first{($0.identifier?.rawValue==id || $0.accessibilityIdentifier()==id) && (!visible || !$0.isHiddenOrHasHiddenAncestor) && $0.window===w}
 }
 func click(_ id:String,_ w:NSWindow){
   guard let b=find(id,w) as? NSButton else{fatalError("Missing actual control \(id)")}
@@ -57,28 +57,59 @@ func drawGesture(_ surface:NSView,_ w:NSWindow,from:CGPoint,to:CGPoint){
   surface.mouseUp(with:e(.leftMouseUp,to));spin()
 }
 func selectPicker(owner:NSWindow,title:String){
-  wait("Actual picker sheet opened"){owner.attachedSheet != nil}
-  let sheet=owner.attachedSheet!,field=find("noteLinkPicker.search",sheet) as! NSSearchField
+  func popup()->NSWindow?{NSApp.windows.first{$0.isVisible && find("connectionsChoiceSearch",$0) != nil}}
+  wait("Actual graph searchable popup opened"){popup() != nil}
+  let window=popup()!,field=find("connectionsChoiceSearch",window) as! NSSearchField
   field.stringValue=title
   check(NSApp.sendAction(field.action!,to:field.target,from:field),"Actual picker search action")
   spin()
-  let table=find("noteLinkPicker.results",sheet) as! NSTableView
+  let table=find("connectionsChoiceResults",window) as! NSTableView
   check(table.numberOfRows==1,"Actual unique document in picker: "+title)
   table.selectRowIndexes(IndexSet(integer:0),byExtendingSelection:false)
-  click("noteLinkPicker.insert",sheet);wait("Picker closes"){owner.attachedSheet==nil}
+  check(field.delegate?.control?(field,textView:NSTextView(),doCommandBy:#selector(NSResponder.insertNewline(_:)))==true,"Picker Return chooses actual matching row")
+  wait("Picker closes"){popup()==nil}
 }
 func maps()->[NSWindow]{ NSApp.windows.filter{$0.isVisible && $0.identifier?.rawValue=="connectionsMapWindow"} }
 func makeMap(_ w:NSWindow){
-  var done=false
-  DispatchQueue.main.asyncAfter(deadline:.now()+0.12){
-    guard let modal=NSApp.modalWindow,let content=modal.contentView else{return}
-    let list=views(content)
-    guard let field=list.compactMap({$0 as? NSTextField}).first(where:{$0.isEditable}),
-      let button=list.compactMap({$0 as? NSButton}).first(where:{$0.title=="Сохранить"}) else{return}
-    field.stringValue="Карта двух типов";done=true;button.performClick(nil)
+  click("connectionsMapActions",w)
+  var done=false, polls=0
+  weak var observedModal:NSWindow?
+  let began=ProcessInfo.processInfo.systemUptime
+  var firstObservedAt:TimeInterval=0
+  let timer=Timer(timeInterval:0.05,repeats:true){timer in
+    guard let modal=NSApp.modalWindow else{observedModal=nil;return}
+    let now=ProcessInfo.processInfo.systemUptime
+    if observedModal !== modal {
+      observedModal=modal;firstObservedAt=now;polls=0
+      print("MODAL OBSERVED: window \(modal.windowNumber), visible=\(modal.isVisible), after \(now-began)s")
+    }
+    polls+=1
+    let list=modal.contentView.map(views) ?? []
+    let fields=list.compactMap{$0 as? NSTextField}.filter{$0.isEditable && !$0.isHiddenOrHasHiddenAncestor && $0.window === modal}
+    let buttons=list.compactMap{$0 as? NSButton}
+    let describe={buttons.map{"\($0.title)[AX=\($0.accessibilityLabel() ?? "-"), enabled=\($0.isEnabled), visible=\(!$0.isHiddenOrHasHiddenAncestor), action=\($0.action.map{NSStringFromSelector($0)} ?? "-")]"
+      }.joined(separator:", ")}
+    // A ready real control must be tried before timing out. The first run-loop
+    // callback may arrive late on a busy CI runner.
+    if modal.isVisible,let field=fields.first,
+      let button=buttons.first(where:{$0.title=="Сохранить" && $0.isEnabled && !$0.isHiddenOrHasHiddenAncestor && $0.window === modal}),
+      let command=button.action {
+      field.stringValue="Карта двух типов";field.currentEditor()?.string=field.stringValue
+      print("MODAL ACTION: \(button.title), poll=\(polls), observed=\(now-firstObservedAt)s, elapsed=\(now-began)s")
+      done=NSApp.sendAction(command,to:button.target,from:button)
+      if done{timer.invalidate();return}
+    }
+    if polls==1 {print("MODAL WAIT: expecting Сохранить, fields=\(fields.count), buttons: \(describe())")}
+    if ProcessInfo.processInfo.systemUptime-firstObservedAt>=8 {
+      print("MODAL TIMEOUT: Сохранить, polls=\(polls), fields=\(fields.count), buttons: \(describe())")
+      print(Thread.callStackSymbols.prefix(16).joined(separator:"\n"))
+      timer.invalidate();NSApp.abortModal()
+    }
   }
-  DispatchQueue.main.asyncAfter(deadline:.now()+2){if !done && NSApp.modalWindow != nil {NSApp.abortModal()}}
-  click("connectionsMapNew",w);check(done,"Actual named map command confirmed")
+  RunLoop.current.add(timer,forMode:.modalPanel)
+  RunLoop.current.add(timer,forMode:.common)
+  defer{timer.invalidate()}
+  menu("Новая карта…");check(done,"Actual named map command confirmed")
 }
 
 if CommandLine.arguments.contains("--cold-widget") {
@@ -182,14 +213,68 @@ try capture(main,"home-capture-idle.png")
 check(captureField.currentEditor()==nil && abs(idleWidth-1)<0.1,"Home capture idle returns neutral outline")
 click("nativeHomeNotes",main);app.openNote(note);spin()
 check(!app.isHomeVisible && app.currentURL==note && app.nativeLibraryNavigation?.scope == .all && app.currentDocumentKind == .note,"Notes direction opens actual text list")
-let homeControl=find("workspaceHome",main) as! ModernButton, libraryControl=find("standardListToggle",main) as! ModernButton
-check(homeControl.title=="Главная" && homeControl.image != nil && homeControl.compactTitlebar && homeControl.bounds.width==homeControl.intrinsicContentSize.width,"Home icon and label are one compact button")
-check(libraryControl.title=="Библиотека" && libraryControl.image != nil && libraryControl.compactTitlebar && libraryControl.bounds.width==libraryControl.intrinsicContentSize.width,"Actual right titlebar button is explicitly labelled")
-let rightFrame=libraryControl.convert(libraryControl.bounds,to:nil)
-print("Titlebar Home=\(homeControl.convert(homeControl.bounds,to:nil)); library=\(rightFrame); window=\(main.frame.width)")
-check(main.frame.width-rightFrame.maxX < 16,"Library toggle is near right edge")
-click("standardListToggle",main);check(ws.sidebar.isHidden,"Actual titlebar library button hides library")
-click("standardListToggle",main);check(!ws.sidebar.isHidden,"Actual titlebar library button restores library")
+let titleNavigation = ["standardListToggle","noteMapBack","noteMapForward","workspaceHome"].map { find($0,main) as! ModernButton }
+let libraryControl = titleNavigation[0]
+let accessory = main.titlebarAccessoryViewControllers.first { controller in titleNavigation.allSatisfy { $0.isDescendant(of:controller.view) } }
+check(accessory?.layoutAttribute == .left,"All four navigation buttons share the leading native titlebar accessory")
+for (control,label) in zip(titleNavigation,["Библиотека","Назад","Вперёд","Главная"]) {
+  check(control.title.isEmpty && control.imagePosition == .imageOnly && control.image != nil && control.toolTip==label &&
+        !(control.accessibilityLabel() ?? "").isEmpty && abs(control.bounds.width-ModernSpacing.compactControl)<=1,
+        "Compact navigation: image, accessible action, tooltip and hit area for "+label)
+}
+let titleFrames=titleNavigation.map { $0.convert($0.bounds,to:nil) }
+for (left,right) in zip(titleFrames,titleFrames.dropFirst()) {
+  check(abs(right.minX-left.maxX-ModernSpacing.xs)<=1 && abs(left.midY-right.midY)<=1,
+        "Left group: system-grid spacing and common baseline in actual window coordinates")
+}
+if let traffic=main.standardWindowButton(.zoomButton),!traffic.isHiddenOrHasHiddenAncestor {
+  let trafficRect=traffic.convert(traffic.bounds,to:nil)
+  check(titleFrames[0].minX>=trafficRect.maxX-1,"Leading controls do not overlap the traffic lights")
+}
+check(titleFrames[0].minX<160 && titleFrames[3].maxX<main.frame.width/2,"Navigation stays grouped at the leading edge")
+click("standardListToggle",main);check(ws.sidebar.isHidden && libraryControl.accessibilityLabel()=="Показать библиотеку","Actual titlebar library button hides library and announces how to restore it")
+click("standardListToggle",main);check(!ws.sidebar.isHidden && libraryControl.accessibilityLabel()=="Скрыть библиотеку","Actual titlebar library button restores library and describes its new action")
+// The compact library header preserves its four actions in a single row.
+let libraryHeaderIDs=["libraryScopePicker","libraryNewNote","libraryListActions","libraryGlobalSearch"]
+let libraryHeader=libraryHeaderIDs.map { id -> NSButton in
+  guard let button=find(id,main) as? NSButton else{fatalError("Missing new library header action "+id)}
+  return button
+}
+let libraryBounds=libraryHeader.map{$0.convert($0.bounds,to:ws.sidebar)}
+check(find("librarySearchField",main)==nil,"Standard library does not retain the old persistent search field")
+check(libraryBounds.allSatisfy{ws.sidebar.bounds.contains($0) && abs($0.midY-libraryBounds[0].midY)<1} &&
+  zip(libraryBounds,libraryBounds.dropFirst()).allSatisfy{left,right in left.maxX <= right.minX+1},
+  "Scope, New, Sort/actions and Search share one row and distinct hit targets")
+for button in libraryHeader.dropFirst() {
+  let label=button.accessibilityLabel() ?? "", tooltip=button.toolTip ?? ""
+  let action=button.action.map{NSStringFromSelector($0)} ?? "nil"
+  print("LIBRARY HEADER",button.identifier?.rawValue ?? "?", "image",button.image != nil,
+    "position",button.imagePosition.rawValue,"enabled",button.isEnabled,"title",button.title,
+    "AX",label,"tooltip",tooltip,"bounds",button.bounds,"target",button.target != nil,"action",action)
+  check(button.image != nil && button.imagePosition == .imageOnly && button.isEnabled && button.title.isEmpty &&
+    !label.isEmpty && !tooltip.isEmpty && button.target != nil && button.action != nil &&
+    button.bounds.width>=ModernSpacing.compactControl-1 && button.bounds.height>=ModernSpacing.compactControl-1,
+    "Compact icon command has accessible name and actual target: "+(button.identifier?.rawValue ?? "?"))
+}
+let noteBeforeHeaderSearch=app.currentURL
+let scopeBeforeHeaderSearch=app.nativeLibraryNavigation?.scope
+click("libraryGlobalSearch",main)
+wait("Library search icon opens the existing native global search overlay"){main.attachedSheet?.identifier?.rawValue=="quickLibrarySearchPanel"}
+let librarySearchSheet=main.attachedSheet!
+let librarySearchField=find("quickLibrarySearchField",librarySearchSheet) as! NSSearchField
+let librarySearchResults=find("quickLibrarySearchResults",librarySearchSheet) as! NSTableView
+librarySearchField.stringValue="Обычная заметка"
+librarySearchField.currentEditor()?.string="Обычная заметка"
+librarySearchField.delegate?.controlTextDidChange?(Notification(name:NSControl.textDidChangeNotification,object:librarySearchField));spin()
+check(librarySearchResults.numberOfRows==1,"Actual global search icon shares indexed note results")
+guard let libraryFieldEditor=librarySearchField.currentEditor() as? NSTextView,
+  let libraryFieldDelegate=librarySearchField.delegate else{fatalError("Actual search field editor")}
+check(libraryFieldDelegate.control?(librarySearchField,textView:libraryFieldEditor,doCommandBy:#selector(NSResponder.cancelOperation(_:))) == true,
+      "Escape handled by the actual search input")
+wait("Closing library search restores previous workspace"){main.attachedSheet==nil}
+check(app.currentURL==noteBeforeHeaderSearch && app.nativeLibraryNavigation?.scope==scopeBeforeHeaderSearch && !ws.sidebar.isHidden,
+      "Canceling header search leaves actual document, library and current scope unchanged")
+try capture(main,"library-compact-header.png")
 if let top=main.contentView?.superview, let output=ProcessInfo.processInfo.environment["NAVIGATION_SNAPSHOTS"] {
   for theme in ["light", "dark"] {
     defaults.set(theme,forKey:"appearance");app.applyTheme();spin()
@@ -354,11 +439,12 @@ check(graphSession?.canUndo==true,"Live graph session has undo history")
 try capture(main,"graph-note-and-board.png")
 main.setContentSize(NSSize(width:640,height:650));spin()
 let graphTools=find("connectionsMapToolsBar",main)!
-check(graphTools.subviews.compactMap{$0 as? NSButton}.allSatisfy{graphTools.bounds.contains($0.frame)},
-  "Narrow main graph keeps its controls within the toolbar")
+let toolButtons=views(graphTools).compactMap{$0 as? NSButton}
+check(toolButtons.count>=5 && toolButtons.allSatisfy{graphTools.bounds.contains($0.convert($0.bounds,to:graphTools))},
+  "Narrow main graph keeps five real controls within the floating toolbar")
 try capture(main,"graph-narrow.png")
 main.setContentSize(NSSize(width:1200,height:800));spin()
-click("fullPlanningMenu",main);menu("Вынести в отдельное окно")
+click("connectionsMapActions",main);menu("Вынести в отдельное окно")
 wait("Graph detaches to an independent window and restores Home"){app.isHomeVisible && maps().count==1}
 let graphWindow=maps()[0]
 check(graphWindow.windowController===map && map.canvas.window===graphWindow && !map.isHostedInWorkspace,
@@ -386,28 +472,64 @@ check(!ws.isFullGraphVisible && maps().isEmpty,"Direct note navigation cleanly l
 
 // Inspect the actual settings pages in both themes, including the four
 // widget options. No production preferences are loaded by this bundle.
+let settingsReturnText=app.editor.string, settingsReturnURL=app.currentURL
+let settingsReturnSelection=app.editor.selectedRange(), settingsReturnMode=app.mode.selectedSegment
+let settingsReturnScope=app.nativeLibraryNavigation?.scope
 app.showSettings(); spin()
 let settings = app.settingsController!
-let settingsWindow = settings.window!, settingsTabs = settings.workspaceTabs!
+let settingsWindow = settings.presentingWindow!, settingsTabs = settings.workspaceTabs!
+let settingsRoot=settings.workspaceSettingsView
+check(ws.isSettingsVisible && settingsWindow===main && settingsRoot.window===main && settings.window?.isVisible != true,
+      "Normal settings occupies the existing main window, not a second window")
+check(find("noteDocumentTitle",main)==nil && find("libraryScopePicker",main)==nil,
+      "Settings replaces the workspace rather than leaving note/library controls visibly behind it")
+check(settingsTabs.tabViewItems.count==9 && Set(settingsTabs.tabViewItems.map(\.label))==Set(["Общие","Внешний вид","Редактор и чтение","Библиотека и хранение","Планирование","Виджеты","Сочетания клавиш","Экспорт","Учётная запись"]),
+      "Left settings navigation contains all nine proposed sections, no redundant workspace page")
 for theme in ["dark", "light"] {
   defaults.set(theme, forKey: "appearance"); app.applyTheme(); spin()
-  settingsTabs.selectTabViewItem(withIdentifier: "Интеграции"); spin()
-  settingsWindow.contentView!.layoutSubtreeIfNeeded()
-  let settingsBackground = NSColor(cgColor: settingsWindow.contentView!.layer!.backgroundColor!)!.usingColorSpace(.sRGB)!
+  click("settings.section.Интеграции",main); spin()
+  settingsRoot.layoutSubtreeIfNeeded()
+  let settingsBackground = NSColor(cgColor: settingsRoot.layer!.backgroundColor!)!.usingColorSpace(.sRGB)!
   let expectedBackground = ModernPalette.surface.usingColorSpace(.sRGB)!
   check(abs(settingsBackground.redComponent - expectedBackground.redComponent) < 0.01 &&
         abs(settingsBackground.greenComponent - expectedBackground.greenComponent) < 0.01 &&
         abs(settingsBackground.blueComponent - expectedBackground.blueComponent) < 0.01,
         "Live settings background follows the active theme: " + theme)
-  check(settingsTabs.selectedTabViewItem?.label == "Виджеты" && settingsWindow.contentView!.bounds.height >= 480, "Settings widget page retains usable geometry in " + theme)
+  check(settingsTabs.selectedTabViewItem?.label == "Виджеты" && settingsRoot.bounds.height >= 480, "Settings widget page retains usable geometry in " + theme)
+  let widgetLabels=views(settingsTabs.selectedTabViewItem!.view!).compactMap{($0 as? NSTextField)?.stringValue}
+  check(["Список по датам","Полотно дат","Избранные заметки","План на день"].allSatisfy{widgetLabels.contains($0)},
+        "All four actual widget source rows remain in embedded settings")
   try capture(settingsWindow, "settings-widgets-\(theme).png")
-  let originalSize = settingsWindow.contentView!.bounds.size
+  let originalSize = settingsRoot.bounds.size
   for tab in settingsTabs.tabViewItems {
-    settingsTabs.selectTabViewItem(tab); spin(0.06)
-    check(settingsWindow.contentView!.bounds.size == originalSize && (tab.view?.bounds.height ?? 0) >= 480, "Settings page remains aligned: " + tab.label)
+    guard let sectionID=tab.identifier as? String else{fatalError("Missing stable settings section")}
+    click("settings.section."+sectionID,main); spin(0.06)
+    check(settingsTabs.selectedTabViewItem===tab && settingsRoot.bounds.size == originalSize && (tab.view?.bounds.height ?? 0) >= 480,
+          "Real left-navigation page remains aligned: " + tab.label)
   }
+  let submenu=ws.viewMenu.items.first{$0.title=="Панели"}!.submenu!
+  ws.menuNeedsUpdate(submenu)
+  check((ws.panelChoices+[("lock","Закрепить расположение панелей")]).allSatisfy{ id,title in
+    submenu.items.contains{($0.representedObject as? String)==id && $0.title==(id=="editor" && ws.standardLayout ? "Фокус на заметке" : title) && $0.target===ws && $0.action==#selector(FloatingWorkspace.togglePanel(_:))}
+  },"All former Panels controls remain actual View → Panels commands")
+  let command=ws.viewMenu.items.first{$0.title=="Расположение панелей…"}!
+  check(NSApp.sendAction(command.action!,to:command.target,from:command),"Real layout-manager command");spin()
+  guard let manager=NSApp.windows.first(where:{$0.identifier?.rawValue=="workspaceLayoutManager" && $0.isVisible}) else{fatalError("Missing layout manager")}
+  check(find("workspace.layouts.save",manager) != nil && find("workspace.layouts.reset",manager) != nil && ws.isSettingsVisible,
+    "Compact manager exposes meaningful actions without creating another Settings section or replacing current page")
+  try capture(manager,"settings-workspace-\(theme).png")
+  manager.performClose(nil);main.makeKeyAndOrderFront(nil);spin()
+  click("settings.section.Общие",main)
+  let general=views(settingsTabs.selectedTabViewItem!.view!)
+  check(!general.contains{($0 as? NSSwitch)?.identifier?.rawValue=="sidebar"},
+    "General no longer contains the long panel visibility list")
+  try capture(main,"settings-general-\(theme).png")
 }
-settings.close()
+click("settings.returnToApp",main)
+check(!ws.isSettingsVisible && app.currentURL==settingsReturnURL && app.editor.string==settingsReturnText &&
+  app.editor.selectedRange()==settingsReturnSelection && app.mode.selectedSegment==settingsReturnMode &&
+  app.nativeLibraryNavigation?.scope==settingsReturnScope && find("noteDocumentTitle",main) != nil,
+  "Embedded Back restores the same document, text, selection, mode and library scope")
 for theme in ["dark", "light"] {
   defaults.set(theme, forKey: "appearance"); app.applyTheme(); spin()
   app.showNoteAttachments(); spin()

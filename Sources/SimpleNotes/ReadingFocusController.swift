@@ -12,6 +12,13 @@ final class ReadingFocusController {
   private var hiddenViews: [(NSView, Bool)] = []
   private var buttonWasHidden = false
 
+  /// Named layouts can inspect pre-focus visibility without exiting the
+  /// reading overlay or capturing its temporary hiding as a user preference.
+  func wasVisibleBeforeFocus(_ view: NSView) -> Bool? {
+    guard isActive else { return nil }
+    return hiddenViews.first(where: { $0.0 === view }).map { !$0.1 }
+  }
+
   func enter(preview: NSView, button: NSView, in host: NSView) {
     guard !isActive, let parent = preview.superview, button.superview === parent else { return }
     self.host = host

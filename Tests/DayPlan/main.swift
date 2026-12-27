@@ -68,6 +68,7 @@ let appGroupFixture = temporary.appendingPathComponent("AppGroup")
 try manager.createDirectory(at: appGroupFixture, withIntermediateDirectories: true)
 let fixtureKey = String(repeating: "a", count: 64)
 let staleKey = String(repeating: "b", count: 64)
+try ProfileSecurityWidgetGate.configure(.init(owner: UUID(), libraryKey: fixtureKey, hidden: false), at: appGroupFixture)
 let fixtureSnapshot = DayPlanSnapshot(libraryKey: fixtureKey, tasks: [widgetRow])
 let fixtureSnapshotURL = appGroupFixture.appendingPathComponent("day-plan.json")
 try JSONEncoder().encode(fixtureSnapshot).write(to: fixtureSnapshotURL)
@@ -318,6 +319,13 @@ if let window = application.windows.first(where: { $0.isVisible && $0.title == "
   }
   if let scroll = findScroll(content), let document = scroll.documentView {
     try check(document.bounds.height > scroll.contentView.bounds.height * 2, "native document extends beyond the viewport")
+    func attachedThumb()->SidebarNotesScroller? {scroll.subviews.compactMap({$0 as? SidebarNotesScroller}).first(where:{$0.axis == .vertical})}
+    let attachDeadline=Date().addingTimeInterval(2)
+    while attachedThumb()==nil && Date()<attachDeadline {RunLoop.main.run(until:Date().addingTimeInterval(0.03))}
+    guard let thumb=attachedThumb() else{fatalError("Missing actual SwiftUI day-plan overlay attachment")}
+    try check(!scroll.hasVerticalScroller && !thumb.isHidden && !thumb.isOpaque && abs(thumb.thumbRect.width-2.5)<0.01 &&
+      abs(scroll.contentView.frame.maxX-scroll.bounds.maxX)<=1,"Crowded actual Day Plan keeps the same SwiftUI native scroll surface with only a thin trackless accent thumb")
+    let beforeThumb=thumb.progress
     let bottom = document.isFlipped ? document.bounds.maxY - scroll.contentView.bounds.height : document.bounds.minY
     let before = scroll.contentView.bounds.origin.y
     let top = document.isFlipped ? document.bounds.minY : document.bounds.maxY - scroll.contentView.bounds.height
@@ -325,6 +333,8 @@ if let window = application.windows.first(where: { $0.isVisible && $0.title == "
     scroll.contentView.scroll(to: NSPoint(x: 0, y: destination))
     scroll.reflectScrolledClipView(scroll.contentView)
     try check(abs(scroll.contentView.bounds.origin.y - before) >= 1, "native viewport scrolls across crowded plan")
+    RunLoop.main.run(until:Date().addingTimeInterval(0.15))
+    try check(abs(thumb.progress-beforeThumb)>0.01,"Observed real SwiftUI clip changes update the custom Day Plan thumb")
   } else {
     try check(false, "crowded plan exposes a native scroll view")
   }

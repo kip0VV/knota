@@ -37,7 +37,7 @@ extension NotesApp {
   }
 
   func configureExternalNoteWatchers(force: Bool = false) {
-    guard externalUpdatesEnabled else { return }
+    guard externalUpdatesEnabled, !profileAccessBlocked else { return }
     let path = currentURL?.path
     guard force || externalWatchPath != path else { return }
     externalWatchWork?.cancel()
@@ -63,12 +63,22 @@ extension NotesApp {
     externalDirectoryWatch = watch(url.deletingLastPathComponent().path)
   }
 
+  func suspendExternalNoteUpdates() {
+    externalUpdatesEnabled = false
+    externalWatchWork?.cancel(); externalWatchWork = nil
+    externalFileWatch?.cancel(); externalFileWatch = nil
+    externalDirectoryWatch?.cancel(); externalDirectoryWatch = nil
+    externalWatchPath = nil
+    externalReadGeneration += 1
+    externalReadInFlight = false; externalReadPending = false
+  }
+
   func scheduleExternalNoteRefresh() {
     // Coalesce events, but do not postpone forever during continuous external saves.
-    guard externalWatchWork == nil else { return }
+    guard externalUpdatesEnabled, !profileAccessBlocked, externalWatchWork == nil else { return }
     let path = currentURL?.path
     let work = DispatchWorkItem { [weak self] in
-      guard let self = self, self.currentURL?.path == path else { return }
+      guard let self = self, self.externalUpdatesEnabled, !self.profileAccessBlocked, self.currentURL?.path == path else { return }
       self.externalWatchWork = nil
       self.configureExternalNoteWatchers(force: true)
       self.refreshOpenNoteFromDisk()
@@ -78,13 +88,14 @@ extension NotesApp {
   }
 
   func windowDidBecomeKey(_ notification: Notification) {
+    guard !profileAccessBlocked else { return }
     refreshVisibleHomeOnActivation()
     refreshCalendarControls()
     refreshOpenNoteFromDisk(force: true)
   }
 
   func refreshOpenNoteFromDisk(force: Bool = false) {
-    guard !saveInProgress else { return }
+    guard !profileAccessBlocked, !saveInProgress else { return }
     if dirty && editingMatchesLoadedNote() {
       dirty = false
     }
@@ -92,6 +103,7 @@ extension NotesApp {
     guard !dirty, !quickMode, let url = currentURL, let baseline = loadedContent else { return }
     if externalReadInFlight { externalReadPending = true; return }
     externalReadInFlight = true
+    let generation = externalReadGeneration
     let previousStamp = externalObservedPath == url.path ? externalObservedStamp : nil
     externalReadQueue.async { [weak self] in
       let result: (ExternalNoteStamp, String?)? = {
@@ -102,7 +114,7 @@ extension NotesApp {
         return (after, content)
       }()
       DispatchQueue.main.async { [weak self] in
-        guard let self = self else { return }
+        guard let self = self, !self.profileAccessBlocked, self.externalReadGeneration == generation else { return }
         self.externalReadInFlight = false
         defer {
           if self.externalReadPending {

@@ -1,0 +1,6 @@
+SwiftEmitModule normal arm64 Emitting\ module\ for\ SimpleNotesDayPlan (in target 'SimpleNotesDayPlan' from project 'SimpleNotes')
+SwiftEmitModule normal arm64 Emitting\ module\ for\ SimpleNotesDateBoard (in target 'SimpleNotesDateBoard' from project 'SimpleNotes')
+SwiftEmitModule normal arm64 Emitting\ module\ for\ SimpleNotes (in target 'SimpleNotes' from project 'SimpleNotes')
+** BUILD SUCCEEDED **
+
+Xcode Debug CODE_SIGNING_ALLOWED=NO; compile only; no installation or system authentication.

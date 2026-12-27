@@ -1,0 +1,18 @@
+PASS 365 actual native day buttons
+PASS one viewport mouse-move tracker
+PASS no day-owned hover trackers
+PASS native horizontal clip starts at newest end
+PASS real viewport mouse coordinates hover first day
+PASS move replaces ownership with second day
+PASS outside viewport clears ownership
+PASS actual clip movement clears hover and suppresses inspection
+native dx=35.0 dy=0.0 precise=true phase=0 before=276.0
+after=136.0
+PASS repeated native horizontal wheel deltas move clip
+PASS actual thin horizontal thumb drag moves clip
+PASS same 365 day controls across wheel and drag
+PASS still one viewport tracker after scrolling
+settle suppressed=false owner=nil
+PASS settles without stale hover on inactive window
+PASS annual figure is accessible static text
+PASS offscreen component checks; no App activation/window display

@@ -1,0 +1,50 @@
+PASS 1: Cold check is genuinely another process
+PASS 2: Actual synthetic library indexed
+PASS 3: Stored startup choice restores last workspace instead of Home
+PASS 4: Actual original note window has requested 1160×760 content before entering Settings
+PASS 5: Settings actually replaces the existing workspace in the main window
+PASS 6: Actual Settings fills original main window without implicit resize: first opening
+PASS 7: Actual content pane softly rounds both leading corners, retains flush space and no full-height divider: first opening
+PASS 8: Opening Settings preserves preexisting main frame and origin
+PASS 9: Reachable action settings.returnToApp
+PASS 10: Back without any explicit resize retains the original note window frame and content bounds
+PASS 11: Actual Settings fills original main window without implicit resize: reopening
+PASS 12: Actual content pane softly rounds both leading corners, retains flush space and no full-height divider: reopening
+PASS 13: A second Settings visit does not move or shrink the existing main window
+PASS 14: All nine distinct Settings pages exist without a redundant workspace page
+PASS 15: Exact persisted profile and chosen accent survive cold restart
+PASS 16: Applied note font and size survive actual cold restart with exact stored style bytes
+PASS 17: All actually changed device preferences reach the new process and app model
+PASS 18: Unchanged canvas value, renamed layout and original Markdown survive restart byte-for-byte
+PASS 19: Reachable action settings.section.Общие
+PASS 20: Cold settings shows actual saved startup option
+PASS 21: Reachable action settings.section.Оформление
+PASS 22: Cold settings shows persisted accent
+PASS 23: Cold settings and actual palette retain enhanced contrast preference
+PASS 24: Reachable action settings.section.Редактор
+PASS 25: Cold controls reflect actual width/zoom
+PASS 26: Search has actual command with menu route, not a fabricated page anchor
+PASS 27: Real Return invokes the layout-manager search command
+PASS 28: Opening manager from Settings search keeps current category and clears search
+PASS 29: Cold real manager still contains exactly the persisted renamed layout
+SNAPSHOT cold-layout (0.0, 0.0, 470.0, 320.0)
+PASS 30: Native setting search produces actual rows for длина строки
+PASS 31: Keyboard selects the matching real setting
+PASS 32: Result identifies both parameter and its section
+PASS 33: Return reveals selected parameter
+PASS 34: Return clears query and opens exact section
+PASS 35: Actual revealed setting is scrolled into view and briefly highlighted
+SNAPSHOT cold-search (0.0, 0.0, 1160.0, 760.0)
+PASS 36: Search highlight returns to neutral, not a latched selection
+PASS 37: Reachable action settings.section.Профиль
+PASS 38: One actual clickable Account profile row begins at the content grid with the real avatar/name and keyboard access
+PASS 39: No separate duplicate profile, bio or edit action blocks remain
+PASS 40: Native setting search produces actual rows for аватар
+PASS 41: Keyboard selects the matching real setting
+PASS 42: Result identifies both parameter and its section
+PASS 43: Return reveals selected parameter
+PASS 44: Return clears query and opens exact section
+PASS 45: Actual revealed setting is scrolled into view and briefly highlighted
+SNAPSHOT cold-search (0.0, 0.0, 1160.0, 760.0)
+PASS 46: Search highlight returns to neutral, not a latched selection
+SETTINGS COLD RESULT: 46 passed; 0 failed

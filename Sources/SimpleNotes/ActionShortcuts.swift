@@ -30,7 +30,7 @@ extension NotesApp {
       NoteAction(
         id: "preview", title: "Чтение", group: "Навигация", key: "p",
         modifiers: [.command, .shift]),
-      NoteAction(id: "readingFocus", title: "Чтение на всё окно", group: "Навигация", key: "f",
+      NoteAction(id: "readingFocus", title: "Режим фокуса", group: "Навигация", key: "f",
         modifiers: [.command, .shift]),
       NoteAction(id: "editor", title: "Редактировать текст", group: "Навигация", key: "e"),
       NoteAction(id: "recent", title: "Недавние заметки", group: "Навигация"),
@@ -133,7 +133,7 @@ extension NotesApp {
     insertionActionsMenu = insertion
     insertion.delegate = self
     addShortcutItems(["link", "tasks"], to: insertion)
-    addMenuCommand("Создать доску…", #selector(showNoteBoardFromMenu), to: insertion)
+    addMenuCommand("Создать отдельную доску…", #selector(showNoteBoardFromMenu), to: insertion)
     addMenuCommand("Ссылка на заметку…", #selector(showNoteLinkPickerFromMenu), to: insertion)
     let insertItem = NSMenuItem(title: "Вставка", action: nil, keyEquivalent: "")
     insertItem.submenu = insertion
@@ -168,7 +168,9 @@ extension NotesApp {
   func appendViewActionShortcuts(to menu: NSMenu) {
     addMenuCommand("Главная", #selector(showHomeFromMenu), to: menu)
     addMenuCommand("Граф связей…", #selector(showNoteMap), to: menu)
-    if let sidebar = menu.items.first(where: { ($0.representedObject as? String) == "sidebar" }) {
+    let panelsMenu = menu.items.first(where: { $0.submenu?.title == "Панели" })?.submenu
+    if let sidebar = panelsMenu?.items.first(where: { ($0.representedObject as? String) == "sidebar" })
+      ?? menu.items.first(where: { ($0.representedObject as? String) == "sidebar" }) {
       shortcutMenuItems["sidebar"] = sidebar
     } else { addShortcutItems(["sidebar"], to: menu) }
     menu.addItem(.separator())
@@ -182,7 +184,7 @@ extension NotesApp {
   }
 
   func menuDocumentURL() -> URL? {
-    if window.firstResponder === outline, outline.selectedRow >= 0, let node = outline.item(atRow: outline.selectedRow) as? NoteNode {
+    if window.isKeyWindow, window.firstResponder === outline, outline.selectedRow >= 0, let node = outline.item(atRow: outline.selectedRow) as? NoteNode {
       return node.url
     }
     return currentURL
@@ -250,16 +252,60 @@ extension NotesApp {
   func installActionKeyMonitor() {
     if let monitor = actionKeyMonitor { NSEvent.removeMonitor(monitor) }
     actionKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-      guard let self = self, self.window.isKeyWindow, NSApp.modalWindow == nil,
-        event.window == nil || event.window === self.window
-      else { return event }
+      guard let self = self, !self.profileAccessBlocked, NSApp.modalWindow == nil else { return event }
+      let active = self.floatingWorkspace?.independentEditorWindow?.isKeyWindow == true
+        ? self.floatingWorkspace?.independentEditorWindow : self.window
+      guard let active, active.isKeyWindow, active.attachedSheet == nil,
+        event.window == nil || event.window === active else { return event }
       let flags = event.modifierFlags.intersection([.command, .option, .control, .shift])
+      // The settings page has its own live controls. Document shortcuts
+      // must not accidentally act on a hidden note, canvas or map.
+      if self.floatingWorkspace?.isSettingsVisible == true, active === self.window {
+        if event.keyCode == 53, flags.isEmpty {
+          if let field = self.settingsController?.navigation.searchField, ModernDropdown.isPresenting(anchoredAt: field) {
+            ModernDropdown.dismissAll(); return nil
+          }
+          if self.settingsController?.consumeSettingsSearchEscape() != true {
+            self.floatingWorkspace?.returnFromSettings()
+          }
+          return nil
+        }
+        if flags == [.command], Self.shortcutCharacter(keyCode: UInt32(event.keyCode)) == "f" {
+          self.settingsController?.focusSettingsSearch(); return nil
+        }
+        return event
+      }
+      if self.floatingWorkspace?.isPersonalProfileVisible == true, active === self.window {
+        if flags.isEmpty, event.keyCode == 53 {
+          self.floatingWorkspace?.returnFromPersonalProfile(); return nil
+        }
+        if flags.isEmpty, self.nativeLibraryRowsActive, active.firstResponder === self.outline,
+          event.keyCode == 36 || event.keyCode == 76 {
+          self.openSelection(); return nil
+        }
+        // Keep navigation shortcuts working (including custom layouts), but
+        // don't send Undo/clipboard/zoom/formatting to a hidden live editor.
+        let allowed = ["search", "sidebar", "new", "refresh", "recent", "topic", "dateBoard"]
+        if !flags.intersection([.command, .option, .control]).isEmpty {
+          let character = Self.shortcutCharacter(keyCode: UInt32(event.keyCode))
+          let saved = self.defaults.dictionary(forKey: "actionShortcuts") as? [String: [String: Any]] ?? [:]
+          for action in self.noteActions where allowed.contains(action.id) {
+            let (key, modifiers) = self.actionBinding(action)
+            let code = saved[action.id]?["keyCode"] as? UInt32
+            if !key.isEmpty, modifiers == flags, code.map({ $0 == UInt32(event.keyCode) }) ?? (key == character),
+              let item = self.shortcutMenuItems[action.id] {
+              self.performNoteAction(item); return nil
+            }
+          }
+        }
+        return event
+      }
       if event.keyCode == 53, flags.isEmpty, self.readingFocus.isActive,
-        self.window.attachedSheet == nil {
+        active.attachedSheet == nil {
         self.leaveReadingFocus()
         return nil
       }
-      if flags.isEmpty, self.nativeLibraryRowsActive, self.window.firstResponder === self.outline,
+      if flags.isEmpty, self.nativeLibraryRowsActive, active.firstResponder === self.outline,
         event.keyCode == 36 || event.keyCode == 76 {
         self.openSelection()
         return nil
@@ -353,7 +399,7 @@ extension NotesApp {
     guard let action = noteActions.first(where: { $0.id == id }) else { return }
     suspendQuickNoteHotkey()
     defer { restoreQuickNoteHotkey() }
-    let alert = NSAlert()
+    let alert = makeKnotaAlert()
     alert.messageText = action.title
     alert.informativeText =
       "Сочетание должно включать ⌘, ⌥ или ⌃."
@@ -432,20 +478,44 @@ extension NotesApp {
   }
 
   @objc func performNoteAction(_ sender: NSMenuItem) {
+    guard allowProfileContent() else { return }
+    guard floatingWorkspace?.isSettingsVisible != true || floatingWorkspace?.independentEditorWindow?.isKeyWindow == true else { return }
     guard let id = sender.representedObject as? String,
       let action = noteActions.first(where: { $0.id == id })
     else { return }
+    if let workspace = floatingWorkspace, workspace.isPersonalProfileVisible,
+      workspace.independentEditorWindow?.isKeyWindow != true {
+      switch id {
+      case "search": workspace.openQuickLibrarySearch(); return
+      case "sidebar": workspace.togglePersonalProfileLibrary(); return
+      case "refresh": refreshLibrary(); return
+      case "topic": addTopic(); return
+      case "recent": nativeLibraryNavigation?.selectScope(.recent); return
+      case "library": openAllNotes(); return
+      case "new", "dateBoard":
+        guard workspace.returnFromPersonalProfile(restoreFocus: false) else { return }
+      case "actions", "rename", "duplicate", "trash", "folder", "reminder", "cancelReminder":
+        guard window.firstResponder === outline,
+          workspace.returnFromPersonalProfile(restoreFocus: false) else { return }
+      default: return
+      }
+    }
     if let workspace = floatingWorkspace, workspace.isFullPlanningVisible {
-      if ["search", "editor", "preview", "readingFocus", "noteFind", "new"].contains(id) { showWorkArea() }
+      if ["editor", "preview", "readingFocus", "noteFind", "new"].contains(id) { showWorkArea() }
       else if action.formatTag != nil || ["save", "rename", "duplicate", "trash", "reminder", "cancelReminder", "noteToDateBoard", "actions", "folder", "noteFindNext", "noteFindPrevious", "zoomIn", "zoomOut", "zoomReset"].contains(id) { return }
     }
+    // When deletion leaves no active document, only explicit creation or
+    // browsing is available. Hidden editor actions cannot target a stale row.
+    if floatingWorkspace?.isEmptyDocumentScopeVisible == true &&
+      (action.formatTag != nil || ["save", "rename", "duplicate", "trash", "reminder", "cancelReminder",
+        "noteToDateBoard", "actions", "folder", "preview", "editor", "readingFocus",
+        "noteFind", "noteFindNext", "noteFindPrevious"].contains(id)) { return }
     if isBoardWorkspaceActive {
       if action.formatTag != nil || ["preview", "editor", "readingFocus", "noteFind", "noteFindNext", "noteFindPrevious"].contains(id) { return }
-      if floatingWorkspace?.isEmptyBoardScopeVisible == true && ["save", "rename", "duplicate", "trash", "reminder", "cancelReminder", "noteToDateBoard", "actions", "folder"].contains(id) { return }
     }
-    if isHomeVisible && !["new", "refresh", "theme", "dates", "notifications", "autoHide"].contains(id) { showWorkArea() }
+    if isHomeVisible && !["new", "refresh", "theme", "dates", "notifications", "autoHide", "search"].contains(id) { showWorkArea() }
     if readingFocus.isActive && !["readingFocus", "preview", "editor", "save", "zoomIn", "zoomOut", "zoomReset",
-      "noteFindNext", "noteFindPrevious", "dates", "theme", "refresh"].contains(id) {
+      "noteFindNext", "noteFindPrevious", "dates", "theme", "refresh", "search"].contains(id) {
       leaveReadingFocus()
     }
     if let workspace = floatingWorkspace, workspace.isPlanningInputFocused {
@@ -472,7 +542,7 @@ extension NotesApp {
       formatText(control)
       return
     }
-    if quickMode && !["new", "save", "normalWindow", "zoomIn", "zoomOut", "zoomReset", "refresh", "preview", "editor"].contains(id) {
+    if quickMode && !["new", "save", "normalWindow", "zoomIn", "zoomOut", "zoomReset", "refresh", "preview", "editor", "search"].contains(id) {
       expandQuickNote()
     }
     switch id {
@@ -486,6 +556,7 @@ extension NotesApp {
     case "noteFindNext": nextNoteMatch()
     case "noteFindPrevious": previousNoteMatch()
     case "search":
+      if let workspace = floatingWorkspace { workspace.openQuickLibrarySearch(); return }
       if nativeLibraryRowsActive { focusNativeLibrarySearch(); return }
       suppressHoverUntil = Date().addingTimeInterval(2)
       manualRevealUntil = Date().addingTimeInterval(2)
@@ -522,7 +593,7 @@ extension NotesApp {
   func performFileShortcut(_ id: String) {
     let selected =
       outline.selectedRow >= 0 ? outline.item(atRow: outline.selectedRow) as? NoteNode : nil
-    let url = window.firstResponder === outline ? selected?.url : currentURL
+    let url = window.isKeyWindow && window.firstResponder === outline ? selected?.url : currentURL
     guard let url = url else {
       showError("Выбери запись или папку в меню. Для текущей заметки сначала сохрани текст.")
       return
@@ -539,6 +610,7 @@ extension NotesApp {
       }
       if id == "reminder" { contextReminder(item) } else { contextCancelReminder(item) }
     case "actions":
+      if url == currentURL, floatingWorkspace?.showDocumentActionsFromShortcut() == true { return }
       suppressHoverUntil = Date().addingTimeInterval(2)
       manualRevealUntil = Date().addingTimeInterval(2)
       setMenuVisible(true)

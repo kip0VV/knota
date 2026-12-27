@@ -761,7 +761,7 @@ final class NativeHomeView: NSView, NSTableViewDataSource, NSTableViewDelegate {
     let fieldEditor = capture.currentEditor()
     let focused = window?.isKeyWindow == true && !capture.isHidden &&
       (responder === capture || (fieldEditor != nil && responder === fieldEditor))
-    captureSurface.layer?.borderWidth = focused ? (NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast ? 2 : 1.5) : 1
+    captureSurface.layer?.borderWidth = focused ? (ModernPalette.increasedContrast ? 2 : 1.5) : 1
     let focusColor = ModernPalette.dark ? ModernPalette.accent
       : ModernPalette.accent.blended(withFraction: 0.22, of: ModernPalette.text) ?? ModernPalette.accent
     captureSurface.layer?.borderColor = (focused ? focusColor : ModernPalette.line).cgColor

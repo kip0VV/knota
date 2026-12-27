@@ -104,7 +104,7 @@ final class NativeNoteLinkPicker: NSWindowController, NSWindowDelegate, NSSearch
     results.identifier = NSUserInterfaceItemIdentifier("noteLinkPicker.results")
     results.setAccessibilityIdentifier("noteLinkPicker.results")
     results.setAccessibilityLabel("Подходящие заметки")
-    let scroll = NSScrollView()
+    let scroll = OverlayThumbScrollView()
     scroll.documentView = results
     scroll.borderType = .noBorder
     scroll.wantsLayer = true
@@ -113,8 +113,7 @@ final class NativeNoteLinkPicker: NSWindowController, NSWindowDelegate, NSSearch
     scroll.layer?.borderWidth = 1
     scroll.layer?.borderColor = ModernPalette.line.cgColor
     scroll.backgroundColor = ModernPalette.canvas
-    scroll.hasVerticalScroller = true
-    scroll.autohidesScrollers = true
+    scroll.installOverlayThumb()
 
     feedback.font = .systemFont(ofSize: 12)
     feedback.textColor = ModernPalette.muted

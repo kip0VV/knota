@@ -194,6 +194,8 @@ final class WorkspacePanelView: NSView {
   var onClose: (() -> Void)?
   @objc private func closePanel() { onClose?() }
   let controls = NSStackView()
+  let headingRow = NSStackView()
+  var documentSurface: NSColor?
   let body: NSView
   var bodyLeading: NSLayoutConstraint!
   var contentTop: NSLayoutConstraint!
@@ -218,7 +220,11 @@ final class WorkspacePanelView: NSView {
     closeButton.toolTip = "Скрыть панель"
     closeButton.widthAnchor.constraint(equalToConstant: 28).isActive = true
     closeButton.heightAnchor.constraint(equalToConstant: 28).isActive = true
-    let line = NSStackView(views: [closeButton, label, NSView(), controls])
+    let flexible = NSView()
+    flexible.setContentHuggingPriority(.init(1), for: .horizontal)
+    let line = headingRow
+    for view in [closeButton, label, flexible, controls] { line.addArrangedSubview(view) }
+    line.setVisibilityPriority(.mustHold, for: controls)
     line.spacing = ModernSpacing.iconGap; line.translatesAutoresizingMaskIntoConstraints = false
     header.addSubview(line)
     addSubview(header); addSubview(body); addSubview(grip)
@@ -240,10 +246,12 @@ final class WorkspacePanelView: NSView {
   }
   required init?(coder: NSCoder) { fatalError() }
   func applyStyle() {
-    layer?.backgroundColor = ModernPalette.surface.cgColor
+    layer?.backgroundColor = (documentSurface ?? ModernPalette.surface).cgColor
     layer?.borderColor = ModernPalette.line.withAlphaComponent(0.5).cgColor
     label.textColor = ModernPalette.muted
-    header.layer?.backgroundColor = ModernPalette.surface.cgColor
+    // The title lives outside the scroll view. No overlapping text, separator,
+    // blur or separate paint layer is needed for a readable stationary header.
+    header.layer?.backgroundColor = nil
     grip.needsDisplay = true
   }
 }
@@ -256,7 +264,7 @@ final class WorkspaceTextPanel: NSWindowController {
   unowned let app: NotesApp
   let stack = NSStackView()
   private var lastSource = ""
-  let inspectorScroll = NSScrollView()
+  let inspectorScroll = OverlayThumbScrollView()
   var onContentChanged: (() -> Void)?
   private let horizontalInset: CGFloat = 14
   private let topInset: CGFloat = 8
@@ -270,12 +278,11 @@ final class WorkspaceTextPanel: NSWindowController {
     panel.hidesOnDeactivate = false; panel.isReleasedWhenClosed = false
     super.init(window: panel)
     let scroll = inspectorScroll
-    scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true
-    scroll.scrollerStyle = .overlay; scroll.borderType = .noBorder; scroll.drawsBackground = false
+    scroll.borderType = .noBorder; scroll.drawsBackground = false
     let document = WorkspaceInspectorDocument(); document.translatesAutoresizingMaskIntoConstraints = false
     stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 5
     stack.translatesAutoresizingMaskIntoConstraints = false
-    document.addSubview(stack); scroll.documentView = document
+    document.addSubview(stack); scroll.documentView = document;scroll.installOverlayThumb()
     panel.contentView = scroll
     NSLayoutConstraint.activate([
       document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
@@ -447,13 +454,13 @@ private struct DockedWorkspaceLayout: Codable {
 }
 
 /// The hit strip is separate from controls: dragging a divider never starts an editor selection.
-private final class DockResizeStrip: NSView {
+private final class DockResizeStrip: NSView, TransientPointerFocus {
   var vertical = true
   // Library chrome and its hit target are deliberately independent. Other
   // dock dividers retain their existing visuals and behavior.
   var softLibraryEdge = false
   var contrastOverride: Bool? { didSet { needsDisplay = true } }
-  var showsRestingBoundary: Bool { softLibraryEdge && (contrastOverride ?? NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast) }
+  var showsRestingBoundary: Bool { softLibraryEdge && (contrastOverride ?? ModernPalette.increasedContrast) }
   var onDrag: ((CGFloat) -> Void)?
   var onFinish: (() -> Void)?
   private var previous: NSPoint?
@@ -622,8 +629,9 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     else if let reminders = controller as? RemindersWindowController { reminders.applyStyle() }
   }
   private var namedLayouts: [NamedWorkspaceLayout] = []
-  private weak var layoutPicker: NSPopUpButton?
-  private weak var layoutMenu: NSMenu?
+  private var namedLayoutsSource: Data?
+  private var namedLayoutsReadFailed = false
+  private var layoutManager: WorkspaceLayoutsManager?
   private static let embeddable = ["board"]
   private var joinedDuringDrag = false
   private var hint: PanelDropHint?
@@ -752,6 +760,143 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     board.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
     return true
+  }
+  // One live document and one writer. While detached, source layout constraints
+  // size a return placeholder instead; the actual WKWebView, NSTextView, board,
+  // find bar and title controls all move together in the same panel.
+  private(set) var independentEditorWindow: NSWindow?
+  private var independentEditorPlaceholder: NSView?
+  private var originalEditorPins: [NSLayoutConstraint] = []
+  private var lastIndependentEditorFrame: NSRect?
+  private var layingOutIndependentEditor = false
+  @discardableResult func openIndependentEditor() -> Bool {
+    guard app.allowProfileContent(), !app.quickMode, !app.readingFocus.isActive,
+      !fullWorkspaceActive, !isHomeVisible, let documentURL = app.currentURL,
+      app.window.attachedSheet == nil else { return false }
+    if let window = independentEditorWindow {
+      window.makeKeyAndOrderFront(nil)
+      return true
+    }
+    guard main.superview === host, main.layoutConstraints.count == 4 else { return false }
+    let editingAnchor = app.captureEditorScrollAnchor()
+    let responder = app.window.firstResponder as? NSView
+    let size = NSSize(width: max(540, main.bounds.width), height: max(390, main.bounds.height))
+    let window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+      styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+    window.identifier = .init("independentDocumentWindow")
+    window.contentMinSize = NSSize(width: 420, height: 310)
+    window.isReleasedWhenClosed = false; window.isRestorable = false
+    window.sharingType = app.window.sharingType
+    window.appearance = app.window.effectiveAppearance
+    window.titlebarAppearsTransparent = true
+    window.title = documentURL.deletingPathExtension().lastPathComponent
+    window.backgroundColor = app.editor.backgroundColor
+    if let saved = lastIndependentEditorFrame, NSScreen.screens.contains(where: { $0.visibleFrame.intersects(saved) }) {
+      window.setFrame(saved, display: false)
+    } else {
+      window.setFrameTopLeftPoint(NSPoint(x: app.window.frame.minX + ModernSpacing.xxl,
+        y: app.window.frame.maxY - ModernSpacing.xxl))
+    }
+    let surface = NSView(frame: NSRect(origin: .zero, size: size))
+    surface.wantsLayer = true; surface.layer?.backgroundColor = ModernPalette.workspaceBackground.cgColor
+    window.contentView = surface
+    let placeholder = NSView()
+    placeholder.wantsLayer = true; placeholder.layer?.cornerRadius = Self.dockRadius
+    placeholder.layer?.backgroundColor = ModernPalette.canvas.cgColor
+    placeholder.translatesAutoresizingMaskIntoConstraints = false
+    placeholder.identifier = .init("independentEditorPlaceholder")
+    let message = NSTextField(labelWithString: "Документ открыт в отдельном окне")
+    message.textColor = .secondaryLabelColor; message.font = .systemFont(ofSize: 13)
+    message.alignment = .center; message.lineBreakMode = .byWordWrapping
+    let restore = ModernButton(title: "Вернуть в это окно", target: self, action: #selector(returnIndependentEditorFromUI))
+    restore.role = .secondary; restore.identifier = .init("restoreDocumentInWorkspace")
+    restore.setAccessibilityIdentifier("restoreDocumentInWorkspace")
+    let stack = NSStackView(views: [message, restore]); stack.orientation = .vertical
+    stack.spacing = ModernSpacing.sm; stack.alignment = .centerX; stack.translatesAutoresizingMaskIntoConstraints = false
+    placeholder.addSubview(stack)
+    NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo: placeholder.centerXAnchor),
+      stack.centerYAnchor.constraint(equalTo: placeholder.centerYAnchor),
+      stack.widthAnchor.constraint(lessThanOrEqualTo: placeholder.widthAnchor, constant: -ModernSpacing.panelInset * 2)])
+    let command = ModernButton(title: "Вернуть в окно", target: self, action: #selector(returnIndependentEditorFromUI))
+    command.image = NSImage(systemSymbolName: "arrow.down.left.and.arrow.up.right", accessibilityDescription: nil)
+    command.imagePosition = .imageLeading; command.controlSize = .small; command.role = .plain
+    command.identifier = .init("returnIndependentEditor"); command.setAccessibilityIdentifier("returnIndependentEditor")
+    command.toolTip = "Вернуть документ в рабочее окно"
+    command.frame = NSRect(origin: .zero, size: command.intrinsicContentSize)
+    let accessory = NSTitlebarAccessoryViewController(); accessory.layoutAttribute = .right; accessory.view = command
+    window.addTitlebarAccessoryViewController(accessory)
+    let pins = main.layoutConstraints
+    let values = pins.map(\.constant)
+    NSLayoutConstraint.deactivate(pins)
+    host.addSubview(placeholder, positioned: .below, relativeTo: main)
+    main.removeFromSuperview()
+    originalEditorPins = pins
+    independentEditorPlaceholder = placeholder
+    main.layoutConstraints = [
+      placeholder.leadingAnchor.constraint(equalTo: host.leadingAnchor, constant: values[0]),
+      placeholder.topAnchor.constraint(equalTo: host.topAnchor, constant: values[1]),
+      placeholder.widthAnchor.constraint(equalToConstant: values[2]), placeholder.heightAnchor.constraint(equalToConstant: values[3])]
+    NSLayoutConstraint.activate(main.layoutConstraints)
+    main.translatesAutoresizingMaskIntoConstraints = true; main.autoresizingMask = []
+    surface.addSubview(main)
+    independentEditorWindow = window
+    NotificationCenter.default.addObserver(self, selector: #selector(independentEditorResized(_:)), name: NSWindow.didResizeNotification, object: window)
+    NotificationCenter.default.addObserver(self, selector: #selector(independentEditorClosing(_:)), name: NSWindow.willCloseNotification, object: window)
+    layout(); layoutIndependentEditor()
+    window.makeKeyAndOrderFront(nil)
+    restoreDocumentResponder(responder, in: window)
+    if let editingAnchor { app.restoreEditorScrollAnchor(editingAnchor) }
+    return true
+  }
+  private func restoreDocumentResponder(_ previous: NSView?, in window: NSWindow) {
+    if let previous, previous.window === window, !previous.isHiddenOrHasHiddenAncestor,
+      window.makeFirstResponder(previous) { return }
+    if let board = canvasBoard { board.focusCanvas() }
+    else if app.mode.selectedSegment == 1 { window.makeFirstResponder((app.preview as NSView?) ?? app.previewContainer) }
+    else { window.makeFirstResponder(app.editor) }
+  }
+  @objc private func returnIndependentEditorFromUI() { returnIndependentEditor() }
+  @objc private func independentEditorClosing(_ notification: Notification) {
+    returnIndependentEditor(closing: true)
+  }
+  @objc private func independentEditorResized(_ notification: Notification) { layoutIndependentEditor() }
+  func returnIndependentEditor() { returnIndependentEditor(closing: false) }
+  private func returnIndependentEditor(closing: Bool) {
+    guard let window = independentEditorWindow, !originalEditorPins.isEmpty else { return }
+    let editingAnchor = app.captureEditorScrollAnchor()
+    let wasKey = window.isKeyWindow
+    let responder = window.firstResponder as? NSView
+    lastIndependentEditorFrame = window.frame
+    NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: window)
+    NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: window)
+    independentEditorWindow = nil
+    NSLayoutConstraint.deactivate(main.layoutConstraints); main.removeFromSuperview()
+    independentEditorPlaceholder?.removeFromSuperview(); independentEditorPlaceholder = nil
+    main.translatesAutoresizingMaskIntoConstraints = false
+    host.addSubview(main)
+    main.layoutConstraints = originalEditorPins; originalEditorPins.removeAll()
+    NSLayoutConstraint.activate(main.layoutConstraints)
+    if bottomMapShell.superview === window.contentView { host.addSubview(bottomMapShell) }
+    if bottomMapDivider.superview === window.contentView { host.addSubview(bottomMapDivider) }
+    if !closing { window.close() }
+    layout(); refreshControls()
+    if wasKey {
+      app.window.makeKeyAndOrderFront(nil); restoreDocumentResponder(responder, in: app.window)
+    }
+    if let editingAnchor { app.restoreEditorScrollAnchor(editingAnchor) }
+  }
+  private func layoutIndependentEditor() {
+    guard let window = independentEditorWindow, let surface = window.contentView,
+      !layingOutIndependentEditor else { return }
+    layingOutIndependentEditor = true; defer { layingOutIndependentEditor = false }
+    let area = surface.bounds
+    main.frame = layoutBottomMap(in: area, allowed: !isBottomMapGrouped, independent: true)
+    main.isHidden = false; main.grip.isHidden = true; main.resizeEnabled = false
+    main.header.stablePosition = true; main.closeButton.isHidden = true
+    window.title = app.currentURL?.deletingPathExtension().lastPathComponent ?? "Документ"
+    window.backgroundColor = app.editor.backgroundColor
+    main.layoutSubtreeIfNeeded(); app.applyNoteContentWidth()
+    updateReadingHeaderControl(reading: app.mode.selectedSegment == 1 && canvasBoard == nil)
   }
   func openIndependentPanel(_ id: String) {
     guard (!locked || fullPlanningSection?.rawValue == id || restoringDockSnapshot || (standardLayout && !dock.tabs.contains(id))), !(id == "board" && boardOutForWidget), let view = embedded[id], let window = hostedController(id)?.window,
@@ -1075,6 +1220,27 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   private let fullPlanningBody = NSView()
   private let fullPlanningTitle = NSTextField(labelWithString: "")
   private let fullPlanningMenu = ModernButton.menuTrigger("Действия планирования", target: nil, action: nil)
+  private let fullGraphReturn = ModernButton(title: "К заметке", target: nil, action: nil)
+  private let bottomMapShell = NSView()
+  private let bottomMapDivider = DockResizeStrip()
+  private let bottomMapCollapsedHeader = NSStackView()
+  private let bottomMapCollapsedTitle = NSTextField(labelWithString: "Карта")
+  private let mapButton = ModernButton(title: "Карта", target: nil, action: nil)
+  private let mapBackButton = ModernButton()
+  private let mapForwardButton = ModernButton()
+  private(set) var bottomMapView: BottomConnectionsMapView?
+  private var bottomMapRoot: URL?
+  private(set) var bottomMapRequested = false
+  private var bottomMapExplicitlyCollapsed = false
+  private var bottomMapDesiredHeight: CGFloat?
+  private var bottomMapActuallyCollapsed = false
+  private var lastBottomMapMinimumEditorHeight: CGFloat = 0
+  private weak var bottomMapRestoreButton: ModernButton?
+  var isBottomMapVisible: Bool { bottomMapRequested && !bottomMapShell.isHidden && bottomMapShell.superview != nil }
+  var bottomMapFrame: NSRect { bottomMapShell.frame }
+  var isBottomMapCollapsed: Bool { isBottomMapVisible && bottomMapActuallyCollapsed }
+  var isBottomMapGrouped: Bool { standardLayout && bottomMapRequested && dock.tabs.contains("noteMap") }
+
   private var fullPlanningChromeInstalled = false
   private var prePlanningVisibleViews: [NSView] = []
   private(set) weak var planningReturnResponder: NSResponder?
@@ -1091,11 +1257,11 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   /// live editor/preview, mutate saved layout, or hide auxiliary windows.
   func setHomeVisible(_ visible: Bool) {
     guard visible != isHomeVisible else { return }
-    if visible { leaveFullPlanning() }
+    if visible { returnIndependentEditor(); leaveFullPlanning() }
     isHomeVisible = visible
     cancelPanelTransition(); clearDockPreview(); cancelJoin()
     if visible {
-      var views: [NSView] = [main, sidebar, toolsPanel, auxiliaryShell, libraryDivider, auxiliaryDivider, rail]
+      var views: [NSView] = [main, sidebar, toolsPanel, auxiliaryShell, libraryDivider, auxiliaryDivider, rail, bottomMapShell, bottomMapDivider]
       views.append(contentsOf: embedded.values.map { $0 as NSView })
       if let navigation = standardNavigation, navigation.superview === host { views.append(navigation) }
       if let planning = standardPlanning, planning.superview === host { views.append(planning) }
@@ -1168,6 +1334,318 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   private weak var floatingCanvasButton: NSButton?
   private weak var libraryTrashButton: NSView?
   private var notesToggle: NSButton?
+  private var titlebarNavigation: NSView?
+  private var quickLibrarySearch: WorkspaceQuickLibrarySearch?
+  private let documentTitleButton = ModernButton()
+  private(set) var personalProfilePage: ProfilePageView?
+  var isPersonalProfileVisible: Bool { personalProfilePage != nil }
+  private struct PersonalProfileReturnState {
+    let document: URL?
+    let root: URL
+    let mode: Int
+    let buffer: String
+    let editorAnchor: NotesApp.EditorScrollAnchor?
+    let editorOrigin: NSPoint?
+    let editorSelection: [NSValue]
+    let sourceWindow: NSWindow
+    let responder: NSResponder?
+    let fieldSelection: NSRange?
+    let hostSize: NSSize
+    let sidebarHidden: Bool
+    let sidebarBodyHidden: Bool
+    let dividerHidden: Bool
+    let sidebarFrame: NSRect
+    let menuVisible: Bool
+    let navigationHidden: Bool
+    let toggleHidden: Bool
+    let toggleEnabled: Bool
+    let mapBackHidden: Bool
+    let mapForwardHidden: Bool
+    let order: [NSView]
+  }
+  private var personalProfileReturnState: PersonalProfileReturnState?
+  private var profileSuppressedViews: [NSView] = []
+  private var profileLibraryVisible = false
+  private var profileLibraryChanged = false
+  private var profileLibraryWidthChanged = false
+
+  /// Profile is a local workspace presentation, not a document open/save.
+  /// The real library stays mounted; the original editor/map/reading views
+  /// remain alive and hidden in their existing hierarchy.
+  @discardableResult func presentPersonalProfile(_ page: ProfilePageView) -> Bool {
+    guard app.allowProfileContent(), !app.quickMode, let window = app.window,
+      window.attachedSheet == nil else { return false }
+    if isSettingsVisible { returnFromSettings(restoreFocus: false) }
+    guard !isSettingsVisible else { return false }
+    if personalProfilePage != nil { app.showWindow(); return true }
+    let source = independentEditorWindow?.isKeyWindow == true ? independentEditorWindow! : window
+    let responder = source.firstResponder
+    let fieldEditor = (responder as? NSTextView).flatMap { $0.isFieldEditor ? $0 : nil }
+    let priorResponder = (fieldEditor?.delegate as? NSResponder) ?? responder
+    let nativeEditorVisible = source === window && app.mode.selectedSegment == 0 && !app.editorScroll.isHiddenOrHasHiddenAncestor
+    personalProfileReturnState = .init(document: app.currentURL, root: app.root, mode: app.mode.selectedSegment,
+      buffer: app.editor.string, editorAnchor: nativeEditorVisible ? app.captureEditorScrollAnchor() : nil,
+      editorOrigin: nativeEditorVisible ? app.editorScroll.contentView.bounds.origin : nil,
+      editorSelection: app.editor.selectedRanges, sourceWindow: source, responder: priorResponder,
+      fieldSelection: fieldEditor?.selectedRange(), hostSize: host.bounds.size,
+      sidebarHidden: sidebar.isHidden, sidebarBodyHidden: app.sidebarView.isHidden,
+      dividerHidden: libraryDivider.isHidden, sidebarFrame: sidebar.frame, menuVisible: app.menuVisible,
+      navigationHidden: titlebarNavigation?.isHidden ?? true,
+      toggleHidden: notesToggle?.isHidden ?? true, toggleEnabled: notesToggle?.isEnabled ?? false,
+      mapBackHidden: mapBackButton.isHidden, mapForwardHidden: mapForwardButton.isHidden,
+      order: host.subviews)
+    profileLibraryVisible = !sidebar.isHidden
+    profileLibraryChanged = false; profileLibraryWidthChanged = false
+    app.cancelSidebarHover(); ModernDropdown.dismissAll()
+    cancelPanelTransition(); clearDockPreview(); cancelJoin()
+    window.makeFirstResponder(nil)
+    personalProfilePage = page
+    page.identifier = .init("personalProfilePage")
+    page.translatesAutoresizingMaskIntoConstraints = true; page.autoresizingMask = []
+    profileSuppressedViews.removeAll()
+    host.addSubview(page)
+    layoutPersonalProfile()
+    window.recalculateKeyViewLoop()
+    app.showWindow()
+    return true
+  }
+
+  /// Only the profile and library react to a size change. The hidden live
+  /// document does not get resized/reloaded for this presentation.
+  private func layoutPersonalProfile() {
+    guard let page = personalProfilePage else { return }
+    for view in host.subviews where view !== page && view !== sidebar && view !== libraryDivider && !view.isHidden {
+      if !profileSuppressedViews.contains(where: { $0 === view }) { profileSuppressedViews.append(view) }
+      view.isHidden = true
+    }
+    let gap = Self.dockInset
+    var area = host.bounds.insetBy(dx: gap, dy: gap)
+    if profileLibraryVisible {
+      if standardLayout {
+        let geometry = dockGeometry(width: host.bounds.width, height: host.bounds.height)
+        let frame = geometry.library
+        // Keep the genuine library view and its scroll/folder/filter state.
+        // Only resize it if the window or divider actually changed.
+        if sidebar.frame != frame {
+          applyFrame(.init(x: frame.minX, y: host.bounds.height - frame.maxY,
+                           width: frame.width, height: frame.height), to: sidebar)
+          host.layoutSubtreeIfNeeded()
+        }
+      }
+      sidebar.isHidden = false; app.sidebarView.isHidden = false
+      libraryDivider.isHidden = !standardLayout || locked
+      if !libraryDivider.isHidden {
+        libraryDivider.vertical = true
+        libraryDivider.frame = NSRect(x: sidebar.frame.maxX, y: area.minY, width: gap, height: area.height)
+      }
+      // The docked library is left-aligned even when used as a compact
+      // overlay. Floating library coordinates stay as they were.
+      if sidebar.frame.minX < area.midX, area.maxX - sidebar.frame.maxX > 180 {
+        let left = sidebar.frame.maxX + gap
+        area.size.width = max(1, area.maxX - left); area.origin.x = left
+      } else if sidebar.frame.minX - area.minX > 180 {
+        area.size.width = max(1, sidebar.frame.minX - gap - area.minX)
+      }
+    } else { sidebar.isHidden = true; libraryDivider.isHidden = true }
+    page.frame = area; page.isHidden = false
+    host.addSubview(page, positioned: .above, relativeTo: nil)
+    if !sidebar.isHidden { host.addSubview(sidebar, positioned: .above, relativeTo: page) }
+    if !libraryDivider.isHidden { host.addSubview(libraryDivider, positioned: .above, relativeTo: sidebar) }
+    // Keep an explicit library switch even if the previous Home/focus/full
+    // planning surface hid its usual titlebar navigation.
+    titlebarNavigation?.isHidden = isSettingsVisible
+    notesToggle?.isHidden = false; notesToggle?.isEnabled = true
+    mapBackButton.isHidden = true; mapForwardButton.isHidden = true
+  }
+
+  func togglePersonalProfileLibrary() {
+    setPersonalProfileLibraryVisible(!profileLibraryVisible)
+  }
+  private func setPersonalProfileLibraryVisible(_ visible: Bool) {
+    guard isPersonalProfileVisible, profileLibraryVisible != visible else { return }
+    profileLibraryVisible = visible; profileLibraryChanged = true
+    layoutPersonalProfile()
+  }
+
+  /// A Back visit never calls canLeaveNote/openNote/saveCurrent and does not
+  /// add a synthetic document or a map history entry.
+  @discardableResult func returnFromPersonalProfile(restoreFocus: Bool = true, whileSettings: Bool = false) -> Bool {
+    guard let page = personalProfilePage, let state = personalProfileReturnState else { return true }
+    guard app.allowProfileContent(), (!isSettingsVisible || whileSettings), app.window.attachedSheet == nil else { return false }
+    // allowProfileContent rejects non-main-thread routes. The page has a
+    // MainActor editor and must finish its native confirmation there.
+    guard MainActor.assumeIsolated({ page.prepareToLeave() }) else { return false }
+    ModernDropdown.dismissAll()
+    page.removeFromSuperview(); personalProfilePage = nil; personalProfileReturnState = nil
+    profileSuppressedViews.forEach { if $0.superview === host { $0.isHidden = false } }
+    profileSuppressedViews.removeAll()
+    for view in state.order where view.superview === host { host.addSubview(view, positioned: .above, relativeTo: nil) }
+    sidebar.isHidden = state.sidebarHidden; app.sidebarView.isHidden = state.sidebarBodyHidden
+    libraryDivider.isHidden = state.dividerHidden; app.menuVisible = state.menuVisible
+    titlebarNavigation?.isHidden = state.navigationHidden
+    notesToggle?.isHidden = state.toggleHidden; notesToggle?.isEnabled = state.toggleEnabled
+    mapBackButton.isHidden = state.mapBackHidden; mapForwardButton.isHidden = state.mapForwardHidden
+    let normalWorkspace = !isHomeVisible && !fullWorkspaceActive && !app.readingFocus.isActive
+    // Apply only explicit library changes in a normal workspace. Home,
+    // full-screen planning and focus keep their own library visibility.
+    let applyVisibility = profileLibraryChanged && normalWorkspace
+    if applyVisibility { setSidebarVisible(profileLibraryVisible) }
+    else if host.bounds.size != state.hostSize || profileLibraryWidthChanged || sidebar.frame != state.sidebarFrame { layout() }
+    profileLibraryChanged = false; profileLibraryWidthChanged = false
+    if isSettingsVisible {
+      settingsNeedsWorkspaceLayout = true
+      app.window.titlebarAccessoryViewControllers.forEach { $0.view.isHidden = true }
+    }
+    app.window.recalculateKeyViewLoop()
+    if restoreFocus && !isSettingsVisible {
+      let target = state.sourceWindow === independentEditorWindow && state.sourceWindow.isVisible ? state.sourceWindow : app.window!
+      target.makeKeyAndOrderFront(nil)
+      if let view = state.responder as? NSView, view.window === target, !view.isHiddenOrHasHiddenAncestor {
+        target.makeFirstResponder(view)
+        if let range = state.fieldSelection, let field = view as? NSControl,
+          let editor = field.currentEditor() as? NSTextView, NSMaxRange(range) <= (editor.string as NSString).length {
+          editor.setSelectedRange(range)
+        }
+      }
+    }
+    if app.root == state.root, app.currentURL == state.document, app.mode.selectedSegment == state.mode,
+      app.editor.string == state.buffer, let origin = state.editorOrigin, !app.editorScroll.isHiddenOrHasHiddenAncestor {
+      app.editor.selectedRanges = state.editorSelection
+      if let anchor = state.editorAnchor { app.restoreEditorScrollAnchor(anchor) }
+      else {
+        let clip = app.editorScroll.contentView
+        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: origin, size: clip.bounds.size)).origin)
+        app.editorScroll.reflectScrolledClipView(clip)
+      }
+    }
+    return true
+  }
+
+  private var mountedSettings: NotesSettingsController?
+  private var settingsNeedsWorkspaceLayout = false
+  var isSettingsVisible: Bool { mountedSettings != nil }
+  private struct SettingsReturnState {
+    let root: URL
+    let document: URL?
+    let text: String
+    let mode: Int
+    let window: NSWindow
+    let responder: NSResponder?
+    let fieldSelection: NSRange?
+    let editorSelection: [NSValue]
+    let editorAnchor: NotesApp.EditorScrollAnchor?
+    let editorOrigin: NSPoint?
+    let workspaceFrame: NSRect
+    let accessories: [(NSView, Bool)]
+  }
+  private var settingsReturnState: SettingsReturnState?
+
+  /// Present the one settings hierarchy as a sibling of the existing live
+  /// workspace, not a document navigation or a detached duplicate editor.
+  @discardableResult func showSettings(_ controller: NotesSettingsController) -> Bool {
+    guard app.allowProfileContent(), !app.quickMode, let window = app.window,
+      let presentation = window.contentView, host.superview === presentation,
+      window.attachedSheet == nil else { return false }
+    if mountedSettings === controller {
+      app.showWindow(); controller.focusWorkspaceSettings(); return true
+    }
+    guard mountedSettings == nil, controller.presentingWindow?.attachedSheet == nil else { return false }
+    if let detached = independentEditorWindow, detached.attachedSheet != nil { return false }
+    let source = independentEditorWindow?.isKeyWindow == true ? independentEditorWindow! : window
+    let responder = source.firstResponder
+    // Field editors belong to the window and can be reassigned to an input
+    // inside Settings. Capture their real control plus its text selection.
+    let fieldEditor = (responder as? NSTextView).flatMap { $0.isFieldEditor ? $0 : nil }
+    let priorResponder = (fieldEditor?.delegate as? NSResponder) ?? responder
+    let nativeEditorVisible = source === window && app.mode.selectedSegment == 0 && !app.editorScroll.isHiddenOrHasHiddenAncestor
+    settingsReturnState = SettingsReturnState(root: app.root, document: app.currentURL, text: app.editor.string,
+      mode: app.mode.selectedSegment, window: source, responder: priorResponder,
+      fieldSelection: fieldEditor?.selectedRange(), editorSelection: app.editor.selectedRanges,
+      editorAnchor: nativeEditorVisible ? app.captureEditorScrollAnchor() : nil,
+      editorOrigin: nativeEditorVisible ? app.editorScroll.contentView.bounds.origin : nil,
+      workspaceFrame: host.frame, accessories: window.titlebarAccessoryViewControllers.map { ($0.view, $0.view.isHidden) })
+    app.cancelSidebarHover(); ModernDropdown.dismissAll()
+    cancelPanelTransition(); clearDockPreview(); cancelJoin()
+    if let fallback = controller.workspaceSettingsView.window, fallback !== window {
+      fallback.orderOut(nil)
+      if fallback.contentView === controller.workspaceSettingsView { fallback.contentView = NSView() }
+    }
+    let page = controller.workspaceSettingsView
+    page.removeFromSuperview()
+    page.frame = presentation.bounds; page.autoresizingMask = [.width, .height]
+    page.translatesAutoresizingMaskIntoConstraints = true
+    mountedSettings = controller
+    controller.onReturn = { [weak self] in self?.returnFromSettings() }
+    // Preserve each child view's own state and drawing surface. Only the
+    // containing workspace disappears from hit-testing, focus and AX.
+    window.makeFirstResponder(nil)
+    host.autoresizingMask = []
+    host.isHidden = true
+    settingsReturnState?.accessories.forEach { $0.0.isHidden = true }
+    presentation.addSubview(page, positioned: .above, relativeTo: host)
+    page.isHidden = false
+    if window.isMiniaturized { window.deminiaturize(nil) }
+    window.recalculateKeyViewLoop()
+    windowTabs.refreshStrip()
+    app.showWindow(); controller.focusWorkspaceSettings()
+    return true
+  }
+
+  func returnFromSettings(restoreFocus: Bool = true) {
+    guard let controller = mountedSettings, let state = settingsReturnState,
+      let window = app.window, window.attachedSheet == nil, app.allowProfileContent(),
+      let presentation = window.contentView else { return }
+    ModernDropdown.dismissAll()
+    controller.onReturn = nil
+    controller.workspaceSettingsView.removeFromSuperview()
+    mountedSettings = nil; settingsReturnState = nil
+    host.isHidden = false; host.autoresizingMask = [.width, .height]
+    let sizeChanged = state.workspaceFrame.size != presentation.bounds.size
+    host.frame = presentation.bounds
+    state.accessories.forEach { $0.0.isHidden = $0.1 }
+    // Layout actions explicitly taken in Settings have already updated the
+    // same work surface. A simple visit never recaptures/reloads its map or
+    // renders its Markdown; only an actual window resize needs reflow.
+    if sizeChanged || settingsNeedsWorkspaceLayout { layout(); host.layoutSubtreeIfNeeded() }
+    settingsNeedsWorkspaceLayout = false
+    if let page = personalProfilePage { MainActor.assumeIsolated { page.refreshData() } }
+    window.recalculateKeyViewLoop()
+    windowTabs.refreshStrip()
+    guard restoreFocus else { return }
+    let target = state.window === independentEditorWindow && state.window.isVisible ? state.window : window
+    target.makeKeyAndOrderFront(nil)
+    let sameDocument = app.root == state.root && app.currentURL == state.document && app.editor.string == state.text
+      && app.mode.selectedSegment == state.mode
+    if let view = state.responder as? NSView, view.window === target, !view.isHiddenOrHasHiddenAncestor {
+      target.makeFirstResponder(view)
+      if let range = state.fieldSelection, let field = view as? NSControl,
+        let editor = field.currentEditor() as? NSTextView,
+        NSMaxRange(range) <= (editor.string as NSString).length { editor.setSelectedRange(range) }
+    }
+    if sameDocument, let origin = state.editorOrigin, !app.editorScroll.isHiddenOrHasHiddenAncestor {
+      app.editor.selectedRanges = state.editorSelection
+      if let anchor = state.editorAnchor { app.restoreEditorScrollAnchor(anchor) }
+      else {
+        let clip = app.editorScroll.contentView
+        clip.scroll(to: clip.constrainBoundsRect(NSRect(origin: origin, size: clip.bounds.size)).origin)
+        app.editorScroll.reflectScrolledClipView(clip)
+      }
+    }
+  }
+
+  func refreshLocalProfileFooter() { standardNavigation?.refreshProfileFooter() }
+  func openQuickLibrarySearch(initialQuery: String = "") {
+    let host = independentEditorWindow?.isKeyWindow == true ? independentEditorWindow : app.window
+    guard app.allowProfileContent(), !isSettingsVisible, let host, host.attachedSheet == nil,
+      quickLibrarySearch == nil else { return }
+    let search = WorkspaceQuickLibrarySearch(app: app, host: host, initialQuery: initialQuery)
+    quickLibrarySearch = search
+    search.present { [weak self] in self?.quickLibrarySearch = nil }
+  }
+  /// Cancels pending UI without dispatching a result (e.g. on profile lock).
+  func dismissQuickLibrarySearch() { quickLibrarySearch?.invalidatePresentation() }
+  func containsQuickLibrarySearchSheet(_ sheet: NSWindow?) -> Bool { quickLibrarySearch?.owns(sheet) == true }
+  func refreshQuickSearchIndex() { quickLibrarySearch?.reloadVisibleIndex() }
   private weak var titlebarGear: NSButton?
   // .right titlebar accessory controllers observe their view's width. Merely
   // hiding the view leaves its entire width reserved in the titlebar, hence
@@ -1179,11 +1657,24 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     button.isHidden = !visible
   }
   private func setTitlebarGearVisible(_ visible: Bool) {
+    if isSettingsVisible { titlebarGear?.isHidden = true; return }
     setTitlebarButton(titlebarGear, visible: visible, width: 36)
   }
   private func setTitlebarLibraryVisible(_ visible: Bool) {
-    guard let notesToggle else { return }
-    setTitlebarButton(notesToggle, visible: visible, width: notesToggle.intrinsicContentSize.width)
+    guard let navigation = titlebarNavigation else { return }
+    if isPersonalProfileVisible {
+      navigation.isHidden = isSettingsVisible
+      notesToggle?.isHidden = false; notesToggle?.isEnabled = true
+      mapBackButton.isHidden = true; mapForwardButton.isHidden = true
+      return
+    }
+    let shown = !app.quickMode && !isHomeVisible && !isSettingsVisible
+    navigation.isHidden = !shown
+    notesToggle?.isEnabled = !app.readingFocus.isActive
+    // Utility sections can still go Home even though no library belongs there.
+    notesToggle?.isHidden = !visible && (fullWorkspaceActive || app.quickMode)
+    mapBackButton.isHidden = !shown || fullWorkspaceActive
+    mapForwardButton.isHidden = mapBackButton.isHidden
   }
   private var standardInstalled = false
   var unsavedCanvasDocuments: [URL: [UUID: FreeCanvasDocument]] = [:]
@@ -1222,7 +1713,6 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   private var hasToolsLayout = false
   private var titleDividerOffset: NSLayoutConstraint?
   private var titleDividerThickness: NSLayoutConstraint?
-  var settingsChecks: [String: NSSwitch] = [:]
   var compact: Bool { !app.defaults.bool(forKey: "workspaceFullTools") }
   var locked: Bool { app.defaults.bool(forKey: "workspaceLocked") }
   var snap: Bool { app.defaults.object(forKey: "workspaceSnap") as? Bool ?? true }
@@ -1231,6 +1721,9 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   private var framesBeforeQuick: [String: WorkspacePanelFrame]?
   private var keepInspectorHeightAfterQuick = false
   func beginQuickWorkspace() {
+    returnFromSettings(restoreFocus: false)
+    _ = returnFromPersonalProfile(restoreFocus: false)
+    returnIndependentEditor()
     leaveFullPlanning()
     if !standardLayout { framesBeforeQuick = frames }
   }
@@ -1263,7 +1756,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     super.init()
   }
   static func install(app: NotesApp) -> FloatingWorkspace? {
-    guard let host = app.window?.contentView, let editor = app.editorScroll.superview else { return nil }
+    guard let host = app.workspaceContentView ?? app.window?.contentView, let editor = app.editorScroll.superview else { return nil }
     // Deactivate only the outer layout; the live editor's own constraints stay intact.
     let old = host.constraints.filter { constraint in
       [constraint.firstItem as? NSView, constraint.secondItem as? NSView].contains { $0 === editor || $0 === app.sidebarView }
@@ -1464,32 +1957,44 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     search.target = app; search.action = #selector(NotesApp.toggleNoteFind)
     search.widthAnchor.constraint(equalToConstant: 28).isActive = true
     main.controls.addArrangedSubview(search)
-    read.font = .systemFont(ofSize: 11)
-    read.role = .plain; read.target = self; read.action = #selector(toggleReading)
-    read.imagePosition = .imageLeading
+    read.configureCompactCommand()
+    read.target = self; read.action = #selector(toggleReading)
     read.identifier = NSUserInterfaceItemIdentifier("noteReadingToggle")
     read.setAccessibilityLabel("Чтение")
-    read.widthAnchor.constraint(equalToConstant: 104).isActive = true
     more.addItem(withTitle: "Действия"); more.isBordered = false
     more.setAccessibilityLabel("Действия с заметкой")
     func add(_ title: String, _ action: Selector) {
       let item = NSMenuItem(title: title, action: action, keyEquivalent: ""); item.target = app
       more.menu?.addItem(item)
     }
-    add("Ограниченная ширина", #selector(NotesApp.toggleReadableNoteWidth))
-    add("Чтение на всё окно", #selector(NotesApp.toggleReadingFocus))
-    add("На полотно дат…", #selector(NotesApp.addCurrentNoteToDateBoard))
+    let widthMenu = NSMenu(title: "Вид текста")
+    for (title, tag) in [("Комфортная ширина", 1), ("По ширине панели", 0)] {
+      let item = NSMenuItem(title: title, action: #selector(NotesApp.chooseReadableNoteWidth(_:)), keyEquivalent: "")
+      item.tag = tag; item.target = app; widthMenu.addItem(item)
+    }
+    let width = NSMenuItem(title: "Вид текста", action: nil, keyEquivalent: "")
+    width.submenu = widthMenu; more.menu?.addItem(width)
+    add("Режим фокуса", #selector(NotesApp.toggleReadingFocus))
     let inspector = NSMenuItem(title: "Оглавление", action: #selector(toggleInspector), keyEquivalent: "")
     inspector.target = self; more.menu?.addItem(inspector)
-    let boardAction = NSMenuItem(title: "Создать доску…", action: #selector(NotesApp.showNoteBoardFromMenu), keyEquivalent: "")
-    boardAction.target = app; more.menu?.addItem(boardAction)
-
+    // Board creation is a separate document action available via the global
+    // insertion menu and Boards section, not an action on this text.
     more.menu?.addItem(.separator())
+    add("На полотно дат…", #selector(NotesApp.addCurrentNoteToDateBoard))
     add("История изменений…", #selector(NotesApp.showNoteHistory))
     add("Экспорт PDF…", #selector(NotesApp.showPDFSettings))
 
 
+    mapBackButton.target = app; mapBackButton.action = #selector(NotesApp.mapNavigateBack)
+    mapForwardButton.target = app; mapForwardButton.action = #selector(NotesApp.mapNavigateForward)
+    mapButton.configureCompactCommand(selectedState: true)
+    mapButton.image = NSImage(systemSymbolName: "point.3.connected.trianglepath.dotted", accessibilityDescription: nil)
+    mapButton.target = app; mapButton.action = #selector(NotesApp.toggleBottomMap)
+    mapButton.setAccessibilityIdentifier("noteBottomMapToggle")
+    mapButton.setAccessibilityLabel("Карта"); mapButton.toolTip = "Открыть или закрыть карту заметки"
+    // Keep trailing map/menu stationary as the reading label changes width.
     main.controls.addArrangedSubview(read)
+    main.controls.addArrangedSubview(mapButton)
     let openCanvas = ModernButton()
     openCanvas.role = .plain
     openCanvas.image = NSImage(systemSymbolName: "pencil.and.outline", accessibilityDescription: nil)
@@ -1503,8 +2008,20 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     openCanvas.heightAnchor.constraint(equalToConstant: 28).isActive = true
     main.controls.addArrangedSubview(openCanvas)
     floatingCanvasButton = openCanvas
-    let actions = ModernButton.menuTrigger("Действия с заметкой", target: self, action: #selector(noteActions(_:)))
-    main.controls.addArrangedSubview(actions)
+    documentTitleButton.role = .plain; documentTitleButton.alignment = .left
+    documentTitleButton.controlSize = .small; documentTitleButton.compactTitlebar = true
+    documentTitleButton.font = .systemFont(ofSize: 17, weight: .semibold)
+    documentTitleButton.imagePosition = .imageTrailing
+    documentTitleButton.image = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: nil)
+    documentTitleButton.target = self; documentTitleButton.action = #selector(noteActions(_:))
+    documentTitleButton.identifier = .init("noteDocumentTitle")
+    documentTitleButton.setAccessibilityIdentifier("noteDocumentTitle")
+    documentTitleButton.setAccessibilityRole(.popUpButton)
+    documentTitleButton.setContentCompressionResistancePriority(.init(240), for: .horizontal)
+    documentTitleButton.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+    main.headingRow.insertArrangedSubview(documentTitleButton, at: 1)
+    main.headingRow.setVisibilityPriority(.mustHold, for: documentTitleButton)
+    main.label.isHidden = true
   }
 
   private func menuItem(_ title: String, _ id: String) -> NSMenuItem {
@@ -1518,22 +2035,19 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     zoomEditor.target = self
     viewMenu.addItem(zoomEditor)
     viewMenu.addItem(.separator())
-    for (id, title) in panelChoices { viewMenu.addItem(menuItem(title, id)) }
-    viewMenu.addItem(.separator())
-    let standard = NSMenuItem(title: "Раскладка по умолчанию", action: #selector(restoreStandardWorkspace), keyEquivalent: "")
-    standard.target = self; viewMenu.addItem(standard)
+    let panelGroup = NSMenuItem(title: "Панели", action: nil, keyEquivalent: "")
+    let panelsMenu = NSMenu(title: "Панели")
+    panelsMenu.delegate = self
+    for (id, title) in panelChoices where id != "fullTools" { panelsMenu.addItem(menuItem(title, id)) }
+    panelsMenu.addItem(.separator())
+    panelsMenu.addItem(menuItem("Полная панель редактора", "fullTools"))
+    panelsMenu.addItem(menuItem("Закрепить расположение панелей", "lock"))
+    panelsMenu.addItem(.separator())
     let free = NSMenuItem(title: "Свободная раскладка (плавающие панели)", action: #selector(showDetachedWorkspace), keyEquivalent: "")
-    free.target = self; viewMenu.addItem(free)
-    viewMenu.addItem(.separator())
-    let layouts = NSMenuItem(title: "Расположение панелей", action: nil, keyEquivalent: "")
-    let submenu = NSMenu(title: "Расположение панелей")
-    submenu.delegate = self
-    layoutMenu = submenu
-    rebuildLayoutMenu()
-    layouts.submenu = submenu; viewMenu.addItem(layouts)
-    viewMenu.addItem(menuItem("Закрепить расположение панелей", "lock"))
-    let settings = NSMenuItem(title: "Настройки панелей…", action: #selector(openSettings), keyEquivalent: "")
-    settings.target = self; viewMenu.addItem(settings)
+    free.target = self; panelsMenu.addItem(free)
+    panelGroup.submenu = panelsMenu; viewMenu.addItem(panelGroup)
+    let layouts = NSMenuItem(title: "Расположение панелей…", action: #selector(openSettings), keyEquivalent: "")
+    layouts.target = self; viewMenu.addItem(layouts)
     let parent = NSMenuItem(title: "Вид", action: nil, keyEquivalent: "")
     parent.submenu = viewMenu
     NSApp.mainMenu?.insertItem(parent, at: max(1, (NSApp.mainMenu?.numberOfItems ?? 1) - 1))
@@ -1574,6 +2088,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   }
   func menuNeedsUpdate(_ menu: NSMenu) {
     for item in menu.items {
+      if item.action == #selector(openSettings) { item.isEnabled = !app.quickMode }
       if item.action == #selector(restoreStandardWorkspace) { item.state = standardLayout ? .on : .off }
       if item.action == #selector(showDetachedWorkspace) { item.state = standardLayout ? .off : .on }
       if item.action == #selector(showFreeCanvas) { item.state = canvasBoard == nil ? .off : .on }
@@ -1606,33 +2121,103 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
       if item.action == #selector(NotesApp.toggleReadableNoteWidth) { item.state = app.readableNoteWidth ? .on : .off }
     }
   }
+  /// Use measured button content, not a reserved maximum-width tile.
+  /// The trailing map is independent; narrow panels compress the heading,
+  /// then the map label, before giving up the signed Reading command.
+  private func updateReadingHeaderControl(reading: Bool) {
+    let title = reading ? "Редактировать" : "Чтение"
+    let remaining = main.controls.arrangedSubviews.filter { $0 !== read && $0 !== mapButton && !$0.isHidden }
+    let otherWidth = remaining.reduce(CGFloat.zero) { total, view in
+      let intrinsic = view.intrinsicContentSize.width
+      return total + (intrinsic > 0 ? intrinsic : ModernSpacing.compactControl)
+    }
+    let count = remaining.count + (read.isHidden ? 0 : 1) + (mapButton.isHidden ? 0 : 1)
+    let headerWidth = main.header.bounds.width
+    let closeWidth: CGFloat = main.closeButton.isHidden ? 0 : ModernSpacing.compactControl + ModernSpacing.iconGap
+    let available = headerWidth > 0
+      ? headerWidth - 2 * ModernSpacing.panelInset - otherWidth
+        - CGFloat(max(0, count - 1)) * ModernSpacing.controlGap
+        - closeWidth - 2 * ModernSpacing.iconGap - 40
+      : .greatestFiniteMagnitude
+    let mapWidth = mapButton.isHidden ? 0 : mapButton.compactCommandWidth(for: "Карта")
+    let mapIconWidth = mapButton.isHidden ? 0 : mapButton.compactCommandWidth(for: "", iconOnly: true)
+    var readingTitle = title
+    var readWidth = read.isHidden ? 0 : read.compactCommandWidth(for: title)
+    // Shorten the long editing label only where the complete pair cannot fit.
+    if reading && readWidth + mapWidth > available && !read.isHidden {
+      readingTitle = "Правка"; readWidth = read.compactCommandWidth(for: readingTitle)
+    }
+    let mapIconOnly = !mapButton.isHidden && readWidth + mapWidth > available
+    mapButton.imagePosition = mapIconOnly ? .imageOnly : .imageLeading
+    let actualMapWidth = mapIconOnly ? mapIconWidth : mapWidth
+    let readIconOnly = !read.isHidden && readWidth + actualMapWidth > available
+    read.imagePosition = readIconOnly ? .imageOnly : .imageLeading
+    read.title = readingTitle
+    read.image = NSImage(systemSymbolName: reading ? "square.and.pencil" : "book", accessibilityDescription: nil)
+    read.setAccessibilityLabel(title)
+    read.toolTip = title
+    read.invalidateIntrinsicContentSize()
+    mapButton.invalidateIntrinsicContentSize()
+  }
+
+  private func syncDocumentSurface() {
+    let background = app.editor.backgroundColor
+    main.documentSurface = background
+    main.layer?.backgroundColor = background.cgColor
+    main.body.layer?.backgroundColor = background.cgColor
+    // A user can choose white paper in a dark app (or vice versa). Native
+    // header controls need ink matching that paper, not the surrounding window.
+    guard let rgb = background.usingColorSpace(.sRGB) else { main.header.appearance = nil; return }
+    func linear(_ value: CGFloat) -> CGFloat { value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
+    let light = linear(rgb.redComponent) * 0.2126 + linear(rgb.greenComponent) * 0.7152 + linear(rgb.blueComponent) * 0.0722
+    let darkInkSurface = light < 0.179
+    if darkInkSurface == ModernPalette.dark { main.header.appearance = nil }
+    else {
+      let high = ModernPalette.increasedContrast
+      let name: NSAppearance.Name = darkInkSurface ? (high ? .accessibilityHighContrastDarkAqua : .darkAqua)
+        : (high ? .accessibilityHighContrastAqua : .aqua)
+      main.header.appearance = NSAppearance(named: name)
+    }
+  }
   func refreshControls(measureTitle: Bool = true) {
+    if main.documentSurface != app.editor.backgroundColor { syncDocumentSurface() }
     let boardOnly = (app.currentDocumentKind == .board || isEmptyBoardScopeVisible) && !app.quickMode
-    let readingActive = !boardOnly && canvasBoard == nil && app.mode.selectedSegment == 1
-    read.isHidden = boardOnly
+    let emptyDocument = isEmptyDocumentScopeVisible && !app.quickMode
+    let readingActive = !boardOnly && !emptyDocument && canvasBoard == nil && app.mode.selectedSegment == 1
+    mapButton.isHidden = app.quickMode || emptyDocument || app.currentURL == nil
+    mapButton.state = bottomMapRequested ? .on : .off
+    mapButton.setAccessibilityLabel(bottomMapRequested ? "Закрыть карту" : "Карта")
+    mapBackButton.isEnabled = !app.mapBackHistory.isEmpty
+    mapForwardButton.isEnabled = !app.mapForwardHistory.isEmpty
+    read.isHidden = boardOnly || emptyDocument
     for case let button as NSButton in main.controls.arrangedSubviews
       where button.action == #selector(NotesApp.toggleNoteFind) {
-      button.isHidden = boardOnly
+      button.isHidden = boardOnly || emptyDocument
     }
-    main.label.stringValue = isEmptyBoardScopeVisible ? "Доска" : (app.selectedTopicPath.isEmpty ? (boardOnly ? "Доска" : "Заметка") : app.selectedTopicPath)
-    read.title = readingActive ? "Редактировать" : "Чтение"
-    read.setAccessibilityLabel(read.title)
-    read.image = NSImage(systemSymbolName: readingActive ? "square.and.pencil" : "book", accessibilityDescription: nil)
+    let documentName = app.currentURL?.deletingPathExtension().lastPathComponent
+      ?? (app.titleField.stringValue.isEmpty ? (boardOnly ? "Новая доска" : "Новая заметка") : app.titleField.stringValue)
+    if documentTitleButton.title != documentName {
+      documentTitleButton.title = documentName
+      documentTitleButton.invalidateIntrinsicContentSize()
+      documentTitleButton.toolTip = documentName
+      documentTitleButton.setAccessibilityLabel("Действия: " + documentName)
+    }
+    documentTitleButton.isHidden = app.quickMode || emptyDocument
+    main.label.isHidden = !emptyDocument
+    main.label.stringValue = boardOnly ? "Доски" : "Заметки"
+    updateReadingHeaderControl(reading: readingActive)
     let reading = app.mode.selectedSegment == 1 && !app.quickMode
-    app.titleField.isHidden = reading
-    titleDivider.isHidden = !compact || reading || app.quickMode
-    titleDividerOffset?.constant = reading ? 0 : 4
-    titleDividerThickness?.constant = reading ? 0 : 0.5
-    bodyWithoutSearch?.constant = reading ? 0 : 6
-    compactEditorLayout.first?.constant = reading ? 4 : 12
-    if reading { app.titleHeight.constant = 0 }
-    else if measureTitle, compact, !app.quickMode {
-      let width = max(120, standardLayout ? app.noteTitleLayoutWidth : main.body.bounds.width - 48)
-      let title = app.titleField.stringValue.isEmpty ? "Название заметки" : app.titleField.stringValue
-      let rect = (title as NSString).boundingRect(with: NSSize(width: width, height: 10000),
-        options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: app.titleField.font ?? NSFont.systemFont(ofSize: 28)])
-      app.titleHeight.constant = max(ceil((app.titleField.font?.ascender ?? 26) - (app.titleField.font?.descender ?? -7)) + 2, ceil(rect.height) + 2)
-    } else if measureTitle, !app.quickMode { app.titleHeight.constant = max(44, app.titleHeight.constant) }
+    // Existing documents are named by the header menu. Keep the editable draft
+    // title for unsaved notes and the mini window. Never transform body/H1 text.
+    let headerOwnsName = !app.quickMode && app.currentURL != nil
+    app.titleField.isHidden = reading || headerOwnsName
+    titleDivider.isHidden = true
+    titleDividerOffset?.constant = headerOwnsName || reading ? 0 : ModernSpacing.xs
+    titleDividerThickness?.constant = 0
+    bodyWithoutSearch?.constant = headerOwnsName || reading ? ModernSpacing.xs : ModernSpacing.sm
+    compactEditorLayout.first?.constant = headerOwnsName || reading ? 0 : ModernSpacing.md
+    if reading || headerOwnsName { app.titleHeight.constant = 0 }
+    else if measureTitle, !app.quickMode { app.titleHeight.constant = max(36, app.titleHeight.constant) }
     standardNavigation?.refreshLibraryChrome()
     refreshStatus?.stringValue = app.manualRefreshStarted != nil ? "Обновление…" : app.refreshButton.title == "✓ Обновлено" ? "Список обновлён" : app.refreshButton.title == "Повторить обновление" ? "Не удалось обновить" : ""
     refreshWheel?.isEnabled = app.manualRefreshStarted == nil
@@ -1644,12 +2229,60 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
       libraryCount?.stringValue = "Всего (\(app.allNotes.reduce(0) { $0 + $1.noteCount }))"
     }
     contextFormat?.update()
-    for (id, control) in settingsChecks { control.state = isVisible(id) ? .on : .off }
+    if bottomMapRequested, !isBottomMapGrouped, !adjusting, !app.quickMode, !isHomeVisible, !isPersonalProfileVisible,
+      !fullWorkspaceActive, !app.readingFocus.isActive, main.bounds.width > 0 {
+      main.layoutSubtreeIfNeeded()
+      if abs(minimumMapEditorHeight(for: main.bounds.width) - lastBottomMapMinimumEditorHeight) > 2 { layout() }
+    }
   }
   @objc func toggleReading() {
     app.toggleNoteReading(); refreshControls()
   }
-  @objc private func noteActions(_ sender: NSButton) { showActions(more.menu!, from: sender) }
+  @discardableResult func showDocumentActionsFromShortcut() -> Bool {
+    guard !documentTitleButton.isHiddenOrHasHiddenAncestor, documentTitleButton.isEnabled,
+      let source = documentTitleButton.window, source.isKeyWindow,
+      (source === app.window || source === independentEditorWindow), app.allowProfileContent() else { return false }
+    documentTitleButton.performClick(nil)
+    return true
+  }
+  @objc private func noteActions(_ sender: NSButton) {
+    guard let menu = more.menu else { return }
+    updateDocumentViewCommands(menu)
+    let row = app.currentURL.map { app.documentContextMenu(for: $0) } ?? NSMenu()
+    let actions = NSMenu(title: documentTitleButton.title)
+    // Keep contextual targets and submenu payloads from the actual row menu.
+    // The title isn't a second library: don't repeat the title or offer "Open"
+    // on a document already on screen. Every other row command remains reachable.
+    var pool = row.items.filter { !$0.isSeparatorItem && ($0.action != nil || $0.submenu != nil)
+      && $0.action != #selector(NotesApp.contextOpen(_:)) }
+    let used = Set(pool.map(\.title))
+    pool += menu.items.dropFirst().filter { !$0.isSeparatorItem && !used.contains($0.title) }
+    func section(_ matches: (NSMenuItem) -> Bool) {
+      let items = pool.filter(matches)
+      guard !items.isEmpty else { return }
+      pool.removeAll(where: matches)
+      if !actions.items.isEmpty { actions.addItem(.separator()) }
+      for item in items { if let copy = item.copy() as? NSMenuItem { actions.addItem(copy) } }
+    }
+    section { $0.action == #selector(NotesApp.contextPinNote(_:)) || $0.action == #selector(NotesApp.contextFavorite(_:)) }
+    section { $0.action == #selector(NotesApp.contextRename(_:)) || $0.title == "Переместить в…" }
+    section { $0.title == "Вид текста" || $0.action == #selector(NotesApp.toggleReadingFocus) || $0.action == #selector(toggleInspector) }
+    section { $0.action == #selector(NotesApp.contextDocumentWindow(_:)) ||
+      $0.title.hasPrefix("История изменений") || $0.title.hasPrefix("Экспорт") }
+    let trash = pool.first { $0.action == #selector(NotesApp.contextTrash(_:)) }
+    let others = pool.filter { $0 !== trash }
+    if !others.isEmpty {
+      if !actions.items.isEmpty { actions.addItem(.separator()) }
+      let extra = NSMenuItem(title: "Другие действия", action: nil, keyEquivalent: "")
+      let submenu = NSMenu()
+      for item in others { if let copy = item.copy() as? NSMenuItem { submenu.addItem(copy) } }
+      extra.submenu = submenu; actions.addItem(extra)
+    }
+    if let trash, let copy = trash.copy() as? NSMenuItem {
+      if !actions.items.isEmpty { actions.addItem(.separator()) }; actions.addItem(copy)
+    }
+    ModernDropdown.present(menu: actions, anchor: sender)
+  }
   @objc private func showLibrarySort(_ sender: NSButton) {
     let menu = NSMenu(title: "Сортировка заметок")
     for order in LibrarySortOrder.allCases {
@@ -1666,17 +2299,28 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   }
   @objc private func libraryActions(_ sender: NSButton) { if let menu = libraryActionsMenu { showActions(menu, from: sender) } }
   private func showActions(_ menu: NSMenu, from button: NSButton) {
+    updateDocumentViewCommands(menu)
+    ModernDropdown.present(menu: menu, anchor: button, skipFirst: true)
+  }
+  private func updateDocumentViewCommands(_ menu: NSMenu) {
     menuNeedsUpdate(menu)
     if menu === more.menu {
       for item in menu.items {
-        if item.action == #selector(NotesApp.showNoteBoardFromMenu) {
-          item.title = app.currentDocumentKind == .board ? "Открыть доску" : "Создать доску…"
-          item.state = canvasBoard == nil ? .off : .on
+        if let submenu = item.submenu, item.title == "Вид текста" {
+          item.isEnabled = app.currentDocumentKind != .board
+          for choice in submenu.items {
+            choice.state = (choice.tag == 1) == app.readableNoteWidth ? .on : .off
+            choice.isEnabled = item.isEnabled
+          }
         }
-        if item.action == #selector(NotesApp.toggleReadableNoteWidth) { item.state = app.readableNoteWidth ? .on : .off }
+        if item.action == #selector(NotesApp.toggleReadingFocus) {
+          item.state = app.readingFocus.isActive ? .on : .off
+        }
+        if item.action == #selector(toggleInspector) {
+          item.state = isVisible("info") ? .on : .off
+        }
       }
     }
-    ModernDropdown.present(menu: menu, anchor: button, skipFirst: true)
   }
   @objc private func toggleInspector() {
     if !standardLayout && groupedPanels.contains("tools") { selectPanel("tools") }
@@ -1684,6 +2328,11 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   }
   @objc func togglePanel(_ sender: NSMenuItem) {
     guard let id = sender.representedObject as? String else { return }
+    if isSettingsVisible, !prepareManagerLayoutChange() { return }
+    if isPersonalProfileVisible && !isSettingsVisible {
+      if id == "sidebar" { togglePersonalProfileLibrary(); return }
+      guard returnFromPersonalProfile(restoreFocus: false) else { return }
+    }
     if id == "editor" && standardLayout {
       setVisible(id, true)
       if let canvasBoard { canvasBoard.focusCanvas() }
@@ -1694,6 +2343,10 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     setVisible(id, !isVisible(id))
   }
   func setVisible(_ id: String, _ visible: Bool) {
+    if isPersonalProfileVisible && !isSettingsVisible {
+      if id == "sidebar" { setPersonalProfileLibraryVisible(visible); return }
+      guard returnFromPersonalProfile(restoreFocus: false) else { return }
+    }
     if id == "board" || id == "today", let section = NativePlanningWorkspace.Section(rawValue: id) {
       if visible { _ = showFullPlanning(section) }
       else if fullPlanningSection == section { app.showHome() }
@@ -1750,98 +2403,186 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     }
     refreshControls()
   }
-  @objc func openSettings() {
-    app.showSettings()
-    app.settingsController?.workspaceTabs?.selectTabViewItem(withIdentifier: "Панели")
+  /// Legacy entry point now opens the real compact layout manager instead
+  /// of navigating to a heavy Settings page.
+  @objc func openSettings() { _ = openWorkspaceLayoutManager() }
+
+  /// Search can reveal the very same menu of native panel commands. Do not
+  /// maintain a second set of visibility controls or invoke a toggle merely
+  /// because the matching search result was chosen.
+  @discardableResult func openWorkspacePanelsMenu(anchor: NSView) -> Bool {
+    guard app.allowProfileContent(), !app.quickMode, anchor.window != nil,
+      let menu = viewMenu.items.first(where: { $0.submenu?.title == "Панели" })?.submenu else { return false }
+    menuNeedsUpdate(menu)
+    ModernDropdown.present(menu: menu, anchor: anchor)
+    return true
   }
-  func makeSettings() -> NSView {
-    let stack = NSStackView(); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 14
-    let heading = NSTextField(labelWithString: "Панели и рабочее пространство")
-    heading.font = .systemFont(ofSize: 18, weight: .semibold); stack.addArrangedSubview(heading)
-    let hint = NSTextField(wrappingLabelWithString: "Перетаскивай заголовки панелей или используй меню размещения. Сохранённые раскладки не меняют заметки.")
-    hint.textColor = .secondaryLabelColor; stack.addArrangedSubview(hint)
-    let picker = ModernPopUpButton(frame: .zero, pullsDown: false)
-    picker.setAccessibilityLabel("Мои раскладки")
-    layoutPicker = picker
-    let save = ModernButton(title: "Сохранить текущую…", target: self, action: #selector(saveNamedLayout))
-    let open = ModernButton(title: "Применить", target: self, action: #selector(applyPickedLayout))
-    let remove = ModernButton(title: "Удалить", target: self, action: #selector(removePickedLayout))
-    let layouts = NSStackView(views: [picker, save, open, remove]); layouts.spacing = 6
-    stack.addArrangedSubview(layouts)
-    rebuildLayoutMenu()
-    for (id, title) in panelChoices + [("lock", "Закрепить расположение панелей")] {
-      let check = NSSwitch(); check.target = self; check.action = #selector(settingsToggle(_:)); check.controlSize = .small; check.setAccessibilityLabel(title)
-      check.identifier = NSUserInterfaceItemIdentifier(id); settingsChecks[id] = check
-      let row = NSStackView(views: [NSTextField(labelWithString: title), NSView(), check])
-      stack.addArrangedSubview(row)
-      row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+
+  @discardableResult func openWorkspaceLayoutManager() -> Bool {
+    guard app.allowProfileContent(), !app.quickMode, let owner = app.window, NSApp.modalWindow == nil else { return false }
+    // All manager actions originate on the native main thread.
+    return MainActor.assumeIsolated {
+      readNamedLayouts()
+      if layoutManager == nil {
+        layoutManager = WorkspaceLayoutsManager(owner: owner, actions: .init(
+          save: { [weak self] in self?.saveNamedLayout() },
+          apply: { [weak self] name in self?.applyNamedLayoutFromManager(name) ?? false },
+          rename: { [weak self] name in self?.renameNamedLayout(name) },
+          remove: { [weak self] name in self?.removeNamedLayout(name) },
+          reset: { [weak self] in self?.resetLayoutFromManager() ?? false },
+          retry: { [weak self] in self?.retryNamedLayouts() }
+        ))
+      }
+      refreshNamedLayoutsManager()
+      layoutManager?.present()
+      return layoutManager != nil
     }
-    let reset = ModernButton(title: "Сбросить расположение", target: self, action: #selector(resetLayout))
-    stack.addArrangedSubview(reset)
-    refreshControls()
-    return stack
   }
-  @objc private func settingsToggle(_ sender: NSSwitch) {
-    guard let id = sender.identifier?.rawValue else { return }; setVisible(id, sender.state == .on)
-  }
-  private func rebuildLayoutMenu(selected: String? = nil) {
-    let choice = selected ?? layoutPicker?.titleOfSelectedItem
-    layoutPicker?.removeAllItems()
-    if namedLayouts.isEmpty { layoutPicker?.addItem(withTitle: "Нет сохранённых раскладок"); layoutPicker?.isEnabled = false }
-    else { layoutPicker?.addItems(withTitles: namedLayouts.map(\.name)); layoutPicker?.isEnabled = true }
-    if let choice { layoutPicker?.selectItem(withTitle: choice) }
-    guard let menu = layoutMenu else { return }
-    menu.removeAllItems()
-    let save = menu.addItem(withTitle: "Сохранить текущую…", action: #selector(saveNamedLayout), keyEquivalent: "")
-    save.target = self
-    for layout in namedLayouts {
-      let item = menu.addItem(withTitle: layout.name, action: #selector(openNamedLayout(_:)), keyEquivalent: "")
-      item.target = self; item.representedObject = layout.name
+
+  private func refreshNamedLayoutsManager(selected: String? = nil) {
+    guard Thread.isMainThread, let manager = layoutManager else { return }
+    MainActor.assumeIsolated {
+      manager.update(names: namedLayouts.map(\.name), readFailed: namedLayoutsReadFailed, selected: selected)
     }
-    menu.addItem(.separator())
-    let reset = menu.addItem(withTitle: "Сбросить расположение", action: #selector(resetLayout), keyEquivalent: "")
-    reset.target = self
   }
-  private func persistNamedLayouts(selected: String? = nil) {
-    if let data = try? JSONEncoder().encode(namedLayouts) { app.defaults.set(data, forKey: "namedWorkspaceLayouts") }
-    rebuildLayoutMenu(selected: selected)
+  private func retryNamedLayouts() {
+    guard app.allowProfileContent() else { return }
+    readNamedLayouts()
+    refreshNamedLayoutsManager()
   }
-  @objc private func saveNamedLayout() {
-    guard !app.quickMode else { return }
-    let alert = NSAlert()
-    alert.messageText = "Сохранить раскладку"
-    alert.informativeText = "Сохраняются расположение, видимость и группы панелей."
-    alert.addButton(withTitle: "Сохранить"); alert.addButton(withTitle: "Отмена")
-    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-    field.placeholderString = "Название раскладки"
-    alert.accessoryView = field; alert.window.initialFirstResponder = field
-    guard alert.runModal() == .alertFirstButtonReturn else { return }
-    let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !name.isEmpty else { return }
+  /// Save/rename/remove are manager-local and leave an open Settings or
+  /// Profile presentation alone. Applying a layout is an explicit workspace
+  /// navigation, so respect any unsaved profile form before touching panels.
+  private func prepareManagerLayoutChange() -> Bool {
+    guard app.allowProfileContent(), !app.quickMode,
+          returnFromPersonalProfile(restoreFocus: false, whileSettings: true) else { return false }
+    if isSettingsVisible { returnFromSettings(restoreFocus: false) }
+    guard !isSettingsVisible else { return false }
+    app.showWorkArea()
+    return true
+  }
+  private func applyNamedLayoutFromManager(_ name: String) -> Bool {
+    guard !namedLayoutsReadFailed, namedLayouts.contains(where: { $0.name == name }),
+          prepareManagerLayoutChange() else { return false }
+    applyLayout(named: name)
+    app.showWindow()
+    return true
+  }
+  private func resetLayoutFromManager() -> Bool {
+    guard prepareManagerLayoutChange() else { return false }
+    restoreStandardWorkspace()
+    app.showWindow()
+    return true
+  }
+  /// Distinguish invalid source from a genuinely empty list.
+  private func readNamedLayouts() {
+    namedLayoutsReadFailed = false
+    namedLayoutsSource = nil
+    namedLayouts = []
+    guard let raw = app.defaults.object(forKey: "namedWorkspaceLayouts") else { return }
+    guard let data = raw as? Data,
+      let layouts = try? JSONDecoder().decode([NamedWorkspaceLayout].self, from: data),
+      Set(layouts.map(\.name)).count == layouts.count,
+      layouts.allSatisfy({ !$0.name.isEmpty }) else {
+      namedLayoutsReadFailed = true
+      return
+    }
+    namedLayouts = layouts
+    namedLayoutsSource = data
+  }
+  @discardableResult private func persistNamedLayouts(_ next: [NamedWorkspaceLayout], selected: String? = nil) -> Bool {
+    guard !namedLayoutsReadFailed else { return false }
+    let raw = app.defaults.object(forKey: "namedWorkspaceLayouts")
+    guard (raw == nil && namedLayoutsSource == nil) || (raw is Data && raw as? Data == namedLayoutsSource) else {
+      readNamedLayouts()
+      refreshNamedLayoutsManager()
+      app.showError("Раскладки изменились. Список обновлён; повторите действие.")
+      return false
+    }
+    do {
+      let data = try JSONEncoder().encode(next)
+      app.defaults.set(data, forKey: "namedWorkspaceLayouts")
+      namedLayoutsSource = data
+      namedLayouts = next
+      refreshNamedLayoutsManager(selected: selected)
+      return true
+    } catch {
+      app.showError("Не удалось сохранить раскладки: " + error.localizedDescription)
+      return false
+    }
+  }
+  @MainActor @objc private func saveNamedLayout() {
+    guard app.allowProfileContent(), !app.quickMode, !namedLayoutsReadFailed else { return }
+    guard let name = settingsLayoutDecision(title: "Сохранить раскладку",
+      description: "Сохраняются расположение, видимость и группы панелей.",
+      confirm: "Сохранить", asksName: true), !name.isEmpty else { return }
     if namedLayouts.contains(where: { $0.name == name }) {
-      let overwrite = NSAlert()
-      overwrite.messageText = "Заменить раскладку «\(name)»?"
-      overwrite.addButton(withTitle: "Заменить"); overwrite.addButton(withTitle: "Отмена")
-      guard overwrite.runModal() == .alertFirstButtonReturn else { return }
+      guard settingsLayoutDecision(title: "Заменить раскладку «" + name + "»?",
+        description: "Будет обновлено только сохранённое расположение панелей.",
+        confirm: "Заменить") != nil else { return }
     }
     saveLayout(named: name)
   }
   func saveLayout(named name: String) {
+    guard !namedLayoutsReadFailed, !name.isEmpty else { return }
     let ids = ["editor", "sidebar", "info", "fullTools"] + Self.embeddable
     if standardLayout { persistDock() }
-    namedLayouts.removeAll { $0.name == name }
-    namedLayouts.append(NamedWorkspaceLayout(name: name, frames: frames, visible: ids.filter { isVisible($0) }, group: group, docked: standardLayout ? dock : nil))
-    persistNamedLayouts(selected: name)
+    var next = namedLayouts.filter { $0.name != name }
+    next.append(NamedWorkspaceLayout(name: name, frames: frames, visible: ids.filter { visibleForSavedLayout($0) }, group: group, docked: standardLayout ? dock : nil))
+    persistNamedLayouts(next, selected: name)
   }
-  @objc private func openNamedLayout(_ sender: NSMenuItem) {
-    if let name = sender.representedObject as? String { applyLayout(named: name) }
+  private func visibleForSavedLayout(_ id: String) -> Bool {
+    if isVisible(id) { return true }
+    // Home, the personal profile and full planning are presentations, not
+    // changes to the saved working arrangement hidden underneath them.
+    let suspended = preHomeVisibleViews + prePlanningVisibleViews + profileSuppressedViews
+    let view: NSView?
+    switch id {
+    case "editor": view = main
+    case "sidebar":
+      if let state = personalProfileReturnState, !state.sidebarHidden { return true }
+      view = sidebar
+    case "info": view = toolsPanel
+    default: view = embedded[id]
+    }
+    return view.map { target in
+      suspended.contains { $0 === target } || app.readingFocus.wasVisibleBeforeFocus(target) == true
+    } ?? false
   }
-  @objc private func applyPickedLayout() {
-    if let name = layoutPicker?.titleOfSelectedItem { applyLayout(named: name) }
+  /// Rename only the selected definition, never recapture its geometry.
+  @discardableResult func renameLayout(named old: String, to proposed: String) -> Bool {
+    let name = proposed.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !namedLayoutsReadFailed, !name.isEmpty,
+      let index = namedLayouts.firstIndex(where: { $0.name == old }) else { return false }
+    if old == name { return true }
+    guard !namedLayouts.contains(where: { $0.name == name }) else { return false }
+    var next = namedLayouts
+    next[index].name = name
+    return persistNamedLayouts(next, selected: name)
   }
-  @objc private func removePickedLayout() {
-    guard let name = layoutPicker?.titleOfSelectedItem, namedLayouts.contains(where: { $0.name == name }) else { return }
-    namedLayouts.removeAll { $0.name == name }; persistNamedLayouts()
+  @MainActor private func renameNamedLayout(_ old: String) {
+    guard app.allowProfileContent(), !namedLayoutsReadFailed,
+      namedLayouts.contains(where: { $0.name == old }) else { return }
+    guard let name = settingsLayoutDecision(title: "Переименовать раскладку",
+      description: "Положение и видимость панелей не изменятся.",
+      confirm: "Переименовать", initialName: old, asksName: true) else { return }
+    guard !name.isEmpty else { app.showError("Введите название раскладки."); return }
+    guard name == old || !namedLayouts.contains(where: { $0.name == name }) else {
+      app.showError("Раскладка с таким названием уже существует."); return
+    }
+    _ = renameLayout(named: old, to: name)
+  }
+  @discardableResult func deleteLayout(named name: String) -> Bool {
+    guard !namedLayoutsReadFailed, namedLayouts.contains(where: { $0.name == name }) else { return false }
+    return persistNamedLayouts(namedLayouts.filter { $0.name != name })
+  }
+  @MainActor private func removeNamedLayout(_ name: String) {
+    guard app.allowProfileContent(), !namedLayoutsReadFailed,
+      namedLayouts.contains(where: { $0.name == name }) else { return }
+    guard settingsLayoutDecision(title: "Удалить раскладку «" + name + "»?",
+      description: "Будет удалено только сохранённое расположение панелей. Заметки и открытое окно не изменятся.",
+      confirm: "Удалить") != nil else { return }
+    _ = deleteLayout(named: name)
   }
   func applyLayout(named name: String) {
     revealWorkAreaIfNeeded()
@@ -1898,8 +2639,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   }
   private func restoreLayout() {
     frames = defaultFrames()
-    if let data = app.defaults.data(forKey: "namedWorkspaceLayouts"),
-      let saved = try? JSONDecoder().decode([NamedWorkspaceLayout].self, from: data) { namedLayouts = saved }
+    readNamedLayouts()
     if let data = app.defaults.data(forKey: "floatingWorkspaceLayout"),
       let saved = try? JSONDecoder().decode([String: WorkspacePanelFrame].self, from: data) {
       hasToolsLayout = (saved["tools"]?.width ?? 0) >= 320
@@ -1930,14 +2670,15 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   func updateEditorChrome() {
     let boardOnly = (app.currentDocumentKind == .board || isEmptyBoardScopeVisible) && !app.quickMode
     let boardVisible = canvasBoard != nil && !app.quickMode
+    let emptyDocument = isEmptyDocumentScopeVisible && !app.quickMode
     main.header.isHidden = app.quickMode
-    main.body.isHidden = boardVisible || boardOnly
-    boardUnavailableView?.isHidden = !boardOnly || boardVisible
-    if boardVisible || boardOnly { main.toolTip = nil }
-    read.isHidden = boardOnly
+    main.body.isHidden = boardVisible || boardOnly || emptyDocument
+    boardUnavailableView?.isHidden = !(boardOnly || emptyDocument) || boardVisible
+    if boardVisible || boardOnly || emptyDocument { main.toolTip = nil }
+    read.isHidden = boardOnly || emptyDocument
     for case let button as NSButton in main.controls.arrangedSubviews
       where button.action == #selector(NotesApp.toggleNoteFind) {
-      button.isHidden = boardOnly
+      button.isHidden = boardOnly || emptyDocument
     }
     canvasDragHandle.isLocked = locked
     canvasDragHandle.isHidden = true // The visible note header is the drag handle.
@@ -1950,8 +2691,9 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   }
 
   func layout() {
+    if isPersonalProfileVisible { layoutPersonalProfile(); return }
     guard !adjusting, !app.readingFocus.isActive, !isHomeVisible else { return }
-    adjusting = true; defer { adjusting = false }
+    adjusting = true; defer { layoutIndependentEditor(); adjusting = false }
     let quick = app.quickMode
     if fullWorkspaceActive {
       if quick { leaveFullPlanning() }
@@ -1986,6 +2728,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     sidebar.isHidden = quick || !app.menuVisible
     for (id, view) in embedded { view.isHidden = quick || !embeddedVisible.contains(id) }
     if quick {
+      _ = layoutBottomMap(in: .zero, allowed: false)
       applyFrame(WorkspacePanelFrame(x: 0, y: 0, width: host.bounds.width, height: host.bounds.height), to: main)
       main.layer?.cornerRadius = 0
     } else {
@@ -2011,7 +2754,12 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
         }
         f.x = max(16, min(f.x, max(16, host.bounds.width - f.width - 16)))
         f.y = max(16, min(f.y, max(16, host.bounds.height - f.height - 16)))
-        applyFrame(f, to: panel)
+        if id == "editor" {
+          let area = NSRect(x: f.x, y: host.bounds.height - f.y - f.height, width: f.width, height: f.height)
+          let reduced = layoutBottomMap(in: area, allowed: !panel.isHidden)
+          applyFrame(WorkspacePanelFrame(x: reduced.minX, y: host.bounds.height - reduced.maxY,
+            width: reduced.width, height: reduced.height), to: panel)
+        } else { applyFrame(f, to: panel) }
       }
       main.layer?.cornerRadius = 24
       applyCompactChrome()
@@ -2053,6 +2801,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     }
     navigation.onScopeChange = { [weak self] _ in
       guard let self, self.standardLayout else { return }
+      if self.isPersonalProfileVisible { self.setPersonalProfileLibraryVisible(true); return }
       self.standardShowList = true
       self.standardFocus = false
       if self.host.bounds.width < 720 { self.standardOverlay = .notes }
@@ -2061,22 +2810,29 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
       self.refreshControls()
     }
     let accessory = NSTitlebarAccessoryViewController()
-    accessory.layoutAttribute = .right
-    // A single, labelled accessory. A hidden sibling in an NSStackView used
-    // to leave a large visual gap before the unexplained list icon.
-    let listButton = ModernButton(title: "Библиотека", target: self, action: #selector(toggleStandardList))
-    listButton.image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: nil)
-    listButton.imagePosition = .imageLeading
-    listButton.role = .muted
-    listButton.controlSize = .small
-    listButton.font = .systemFont(ofSize: 13, weight: .medium)
-    listButton.compactTitlebar = true
-    listButton.identifier = NSUserInterfaceItemIdentifier("standardListToggle")
-    listButton.setAccessibilityIdentifier("standardListToggle")
-    listButton.setAccessibilityLabel("Библиотека")
-    listButton.isBordered = false
-    listButton.frame = NSRect(origin: .zero, size: NSSize(width: listButton.intrinsicContentSize.width, height: 26))
-    accessory.view = listButton
+    accessory.layoutAttribute = .left
+    let listButton = ModernButton(title: "", target: self, action: #selector(toggleStandardList))
+    let home = ModernButton(title: "", target: app, action: #selector(NotesApp.showHomeFromMenu))
+    let bar = NSStackView()
+    bar.orientation = .horizontal; bar.alignment = .centerY; bar.spacing = ModernSpacing.xs
+    for (button, title, symbol, id) in [
+      (listButton, "Библиотека", "sidebar.left", "standardListToggle"),
+      (mapBackButton, "Назад", "chevron.left", "noteMapBack"),
+      (mapForwardButton, "Вперёд", "chevron.right", "noteMapForward"),
+      (home, "Главная", "house", "workspaceHome")
+    ] {
+      button.title = "" // AppKit default "Button" is not the navigation label.
+      button.role = .plain; button.imagePosition = .imageOnly; button.controlSize = .small
+      button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+        .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
+      button.toolTip = title; button.setAccessibilityLabel(title)
+      button.identifier = NSUserInterfaceItemIdentifier(id); button.setAccessibilityIdentifier(id)
+      button.isBordered = false; button.focusRingType = .default
+      button.widthAnchor.constraint(equalToConstant: ModernSpacing.compactControl).isActive = true
+      bar.addArrangedSubview(button)
+    }
+    bar.frame = NSRect(x: 0, y: 0, width: ModernSpacing.compactControl * 4 + ModernSpacing.xs * 3, height: 28)
+    accessory.view = bar; titlebarNavigation = bar
     app.window.addTitlebarAccessoryViewController(accessory)
     notesToggle = listButton
     detachedInspectorVisible = !toolsPanel.isHidden
@@ -2101,9 +2857,15 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     standardPlanningContent = false; standardInspector = false
     persistDock(); layout(); refreshControls()
   }
-  @objc func showDetachedWorkspace() { revealWorkAreaIfNeeded(); setStandardLayout(false) }
+  @objc func showDetachedWorkspace() {
+    if isSettingsVisible || isPersonalProfileVisible {
+      guard prepareManagerLayoutChange() else { return }
+    }
+    revealWorkAreaIfNeeded(); setStandardLayout(false)
+  }
 
   func setStandardLayout(_ enabled: Bool) {
+    returnIndependentEditor()
     leaveFullPlanning()
     if enabled != standardLayout { cancelPanelTransition(); clearDockPreview() }
     guard standardInstalled else { return }
@@ -2163,9 +2925,10 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   }
 
   @objc private func toggleStandardList() {
+    if isPersonalProfileVisible { togglePersonalProfileLibrary(); return }
     revealWorkAreaIfNeeded()
     beginPanelTransition(); defer { endPanelTransition() }
-    guard standardLayout else { return }
+    guard standardLayout else { setSidebarVisible(!app.menuVisible); return }
     if host.bounds.width < 720 {
       standardOverlay = standardOverlay == .notes ? .none : .notes
       standardFocus = false; layout(); return
@@ -2175,6 +2938,8 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
 
   @discardableResult
   func showStandardPlanning(_ section: NativePlanningWorkspace.Section, day: String? = nil) -> Bool {
+    returnFromSettings(restoreFocus: false)
+    guard returnFromPersonalProfile(restoreFocus: false) else { return false }
     if section == .today || section == .board { return showFullPlanning(section, day: day) }
     if fullWorkspaceActive { return openAuxiliaryIndependently("reminders") }
     revealWorkAreaIfNeeded()
@@ -2236,7 +3001,13 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     fullPlanningTitle.lineBreakMode = .byTruncatingTail
     fullPlanningMenu.target = self; fullPlanningMenu.action = #selector(showFullPlanningMenu(_:))
     fullPlanningMenu.identifier = NSUserInterfaceItemIdentifier("fullPlanningMenu")
-    let header = NSStackView(views: [fullPlanningTitle, NSView(), fullPlanningMenu])
+    fullGraphReturn.role = .plain; fullGraphReturn.imagePosition = .imageLeading
+    fullGraphReturn.image = NSImage(systemSymbolName: "chevron.left", accessibilityDescription: nil)
+    fullGraphReturn.target = self; fullGraphReturn.action = #selector(returnFromFullGraph)
+    fullGraphReturn.setAccessibilityIdentifier("fullGraphReturnToNote")
+    fullGraphReturn.setAccessibilityLabel("Вернуться к заметке")
+    fullGraphReturn.isHidden = true
+    let header = NSStackView(views: [fullGraphReturn, fullPlanningTitle, NSView(), fullPlanningMenu])
     header.orientation = .horizontal; header.spacing = 8; header.alignment = .centerY
     header.edgeInsets = NSEdgeInsets(top: 0, left: ModernSpacing.panelInset, bottom: 0, right: ModernSpacing.panelInset)
     header.translatesAutoresizingMaskIntoConstraints = false
@@ -2252,6 +3023,9 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   /// model, no alteration of the saved notes/dock arrangement, and no note save.
   @discardableResult
   func showFullPlanning(_ section: NativePlanningWorkspace.Section, day: String? = nil) -> Bool {
+    returnFromSettings(restoreFocus: false)
+    guard returnFromPersonalProfile(restoreFocus: false) else { return false }
+    returnIndependentEditor()
     guard standardInstalled, section == .board || section == .today else { return false }
     revealWorkAreaIfNeeded()
     if app.quickMode { app.expandQuickNote() }
@@ -2272,6 +3046,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     fullPlanningSection = section
     standardPlanningContent = true
     fullPlanningTitle.stringValue = section == .board ? "Полотно дат" : "План на день"
+    fullGraphReturn.isHidden = true; fullPlanningMenu.isHidden = false
     fullPlanningMenu.setAccessibilityLabel("Действия планирования")
     planning.show(section, day: day)
     if section == .board { app.dateBoardController?.reloadLibrary() }
@@ -2281,7 +3056,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   }
   private func rememberFullWorkspaceReturn() {
     guard !fullWorkspaceActive else { return }
-    var views: [NSView] = [main, sidebar, toolsPanel, auxiliaryShell, libraryDivider, auxiliaryDivider, rail]
+    var views: [NSView] = [main, sidebar, toolsPanel, auxiliaryShell, libraryDivider, auxiliaryDivider, rail, bottomMapShell, bottomMapDivider]
     views.append(contentsOf: embedded.values.map { $0 as NSView })
     if let navigation = standardNavigation, navigation.superview === host { views.append(navigation) }
     prePlanningVisibleViews = views.filter { $0.superview === host && !$0.isHidden }
@@ -2295,6 +3070,9 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     app.window.makeFirstResponder(nil)
   }
   @discardableResult func showFullGraph(_ controller: ConnectionsMapController) -> Bool {
+    returnFromSettings(restoreFocus: false)
+    guard returnFromPersonalProfile(restoreFocus: false) else { return false }
+    returnIndependentEditor()
     guard standardInstalled, app.window.attachedSheet == nil, controller.canMountInWorkspace else { return false }
     revealWorkAreaIfNeeded()
     if app.quickMode { app.expandQuickNote() }
@@ -2313,6 +3091,8 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
       return false
     }
     fullGraphController = controller
+    controller.onDetach = { [weak self] in self?.detachFullPlanning() }
+    fullPlanningMenu.isHidden = true; fullGraphReturn.isHidden = !bottomMapRequested
     standardPlanning?.setActive(false); standardPlanningContent = false
     fullPlanningTitle.stringValue = "Граф связей"
     fullPlanningMenu.setAccessibilityLabel("Действия графа связей")
@@ -2323,8 +3103,10 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   func leaveFullPlanning() {
     guard fullWorkspaceActive else { return }
     if let graph = fullGraphController {
+      graph.onDetach = nil
       _ = graph.restoreStandalone(cancelPicker: true)
       fullGraphController = nil
+      bottomMapView?.reloadIfNeeded()
     }
     fullPlanningSection = nil
     fullPlanningShell.isHidden = true
@@ -2345,7 +3127,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     fullPlanningShell.layer?.borderColor = ModernPalette.line.cgColor
     fullPlanningShell.layer?.borderWidth = 0.5
     fullPlanningTitle.textColor = ModernPalette.text
-    for view in [main, sidebar, toolsPanel, auxiliaryShell, libraryDivider, auxiliaryDivider, rail] as [NSView] { view.isHidden = true }
+    for view in [main, sidebar, toolsPanel, auxiliaryShell, libraryDivider, auxiliaryDivider, rail, bottomMapShell, bottomMapDivider] as [NSView] { view.isHidden = true }
     if let nav = standardNavigation, nav.superview === host { nav.isHidden = true }
     for (id, panel) in embedded where id != fullPlanningSection?.rawValue { panel.isHidden = true }
     setTitlebarGearVisible(false); setTitlebarLibraryVisible(false)
@@ -2448,7 +3230,9 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     if let data = try? JSONEncoder().encode(dock) { app.defaults.set(data, forKey: "dockedWorkspaceLayoutV2") }
   }
   private func restoreDockTabs() {
-    let allowed = ["reminders", "info", "folders"]
+    // A graph tab is allowed only after an explicit map opening in this
+    // session; saved layouts must not automatically open a graph at startup.
+    let allowed = ["reminders", "info", "folders"] + (bottomMapRequested ? ["noteMap"] : [])
     // Older named note layouts may contain full planning windows. Keep their
     // separately autosaved window frames, but don't reopen planning on Notes startup.
     let desired = (dock.detached ?? [:]).filter { allowed.contains($0.key) }
@@ -2463,6 +3247,13 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     if id == "today" || id == "board", let section = NativePlanningWorkspace.Section(rawValue: id) { _ = showFullPlanning(section); return }
     if !dock.tabs.isEmpty && !dock.tabs.contains(id) { _ = openAuxiliaryIndependently(id); return }
     standardFocus = false; auxiliaryOverlayRequested = true
+    if id == "noteMap" {
+      guard bottomMapRequested, bottomMapView != nil else { closeDockTab(id); return }
+      dock.active = id; standardPlanningContent = false
+      standardPlanning?.setActive(false)
+      persistDock(); layout(); refreshControls()
+      return
+    }
     if id == "info" || id == "folders" {
       if detachedDockTabs.contains(id) {
         let window = id == "info" ? info?.window : detachedFolderWindow
@@ -2505,6 +3296,10 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   }
   private func closeDockTab(_ id: String) {
     beginPanelTransition(); defer { endPanelTransition() }
+    if id == "noteMap" {
+      bottomMapRequested = false; bottomMapExplicitlyCollapsed = false
+      bottomMapView?.isHidden = true
+    }
     dock.tabs.removeAll { $0 == id }
     if dock.active == id {
       dock.active = dock.tabs.first
@@ -2513,7 +3308,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     persistDock(); layout(); refreshControls()
   }
   private func dockTitle(_ id: String) -> String {
-    switch id { case "today": return "План дня"; case "board": return "Даты"; case "reminders": return "Напоминания"; case "folders": return "Папки"; default: return "Оглавление" }
+    switch id { case "today": return "План дня"; case "board": return "Даты"; case "reminders": return "Напоминания"; case "folders": return "Папки"; case "noteMap": return "Карта"; default: return "Оглавление" }
   }
   private func installDockChrome() {
     transitionAccessibilityObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -2563,6 +3358,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     auxiliaryDivider.setAccessibilityLabel("Размер панели")
     libraryDivider.onDrag = { [weak self] delta in
       guard let self, !self.locked else { return }
+      if self.isPersonalProfileVisible { self.profileLibraryWidthChanged = true }
       self.dock.libraryWidth = min(380, max(210, self.dock.libraryWidth + delta)); self.layout()
     }
     libraryDivider.onFinish = { [weak self] in self?.persistDock() }
@@ -2646,7 +3442,10 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     }
     let affected: NSRect?
     if before.library != after.library {
-      affected = after.library ?? before.library
+      // The expanded editor immediately owns the former sidebar frame.
+      // Decorating that now-empty frame paints a ghost outline on live
+      // reading content; only the newly shown library may receive feedback.
+      affected = after.library
     } else if before.tab != after.tab || before.edge != after.edge || before.auxiliary != after.auxiliary {
       affected = after.auxiliary ?? before.auxiliary
     } else { affected = nil }
@@ -2746,6 +3545,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     case "board": return "Полотно дат"
     case "reminders": return "Напоминания"
     case "folders": return "Дерево папок"
+    case "noteMap": return "Карта заметки"
     default: return "Оглавление"
     }
   }
@@ -2765,7 +3565,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
       }
       choose.submenu = tabs; menu.addItem(choose)
     }
-    let addable = ["reminders", "info", "folders"].filter { !dock.tabs.contains($0) }
+    let addable = (["reminders", "info", "folders"] + (bottomMapRequested ? ["noteMap"] : [])).filter { !dock.tabs.contains($0) }
     if !addable.isEmpty {
       menu.addItem(.separator())
       let groupItem = NSMenuItem(title: "Добавить вкладку…", action: nil, keyEquivalent: "")
@@ -2777,7 +3577,14 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
       groupItem.submenu = groupMenu; menu.addItem(groupItem)
     }
     if dock.active != nil {
-      menu.addItem(.separator()); let item = NSMenuItem(title: "Отделить в окно", action: #selector(detachActiveDockTab), keyEquivalent: ""); item.target = self; menu.addItem(item)
+      menu.addItem(.separator())
+      if dock.active == "noteMap" {
+        let item = NSMenuItem(title: "Вернуть карту под заметку", action: #selector(returnBottomMapBelowFromDock), keyEquivalent: "")
+        item.target = self; menu.addItem(item)
+      } else {
+        let item = NSMenuItem(title: "Отделить в окно", action: #selector(detachActiveDockTab), keyEquivalent: "")
+        item.target = self; menu.addItem(item)
+      }
     }
     ModernDropdown.present(menu: menu, anchor: sender)
   }
@@ -2791,7 +3598,12 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
   /// View/Plan commands never append a new panel to an occupied dock.
   func addDockTab(_ id: String) {
     if id == "today" || id == "board", let section = NativePlanningWorkspace.Section(rawValue: id) { _ = showFullPlanning(section); return }
-    guard standardLayout, ["reminders", "info", "folders"].contains(id) else { return }
+    guard standardLayout, ["reminders", "info", "folders", "noteMap"].contains(id) else { return }
+    if id == "noteMap" {
+      guard bottomMapRequested, bottomMapView != nil else { return }
+      if !dock.tabs.contains(id) { dock.tabs.append(id) }
+      activateDockTab(id); return
+    }
     revealWorkAreaIfNeeded()
     if detachedDockTabs.contains(id) {
       guard detachedWindow(id)?.attachedSheet == nil else { return }
@@ -3014,6 +3826,229 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
       view.removeFromSuperview(); host.addSubview(view); view.autoresizingMask = []; view.isHidden = true
     }
   }
+  private func bottomMapPreferenceKey() -> String { app.root.standardizedFileURL.path }
+  private func preferredBottomMapID() -> UUID? {
+    guard let stored = app.defaults.dictionary(forKey: "bottomGraphMapByLibrary")?[bottomMapPreferenceKey()] as? String else { return nil }
+    return UUID(uuidString: stored)
+  }
+  private func persistBottomMapID(_ id: UUID?) {
+    var values = app.defaults.dictionary(forKey: "bottomGraphMapByLibrary") ?? [:]
+    values[bottomMapPreferenceKey()] = id?.uuidString
+    app.defaults.set(values, forKey: "bottomGraphMapByLibrary")
+  }
+  private func persistBottomMapHeight() {
+    var values = app.defaults.dictionary(forKey: "bottomGraphHeightByLibrary") ?? [:]
+    values[bottomMapPreferenceKey()] = bottomMapDesiredHeight.map { Double($0) }
+    app.defaults.set(values, forKey: "bottomGraphHeightByLibrary")
+  }
+  private func ensureBottomMap() -> BottomConnectionsMapView {
+    if let view = bottomMapView, bottomMapRoot == app.root { return view }
+    resetBottomMapForLibrary()
+    let directory = app.root
+    let view = BottomConnectionsMapView(root: directory, preferredMapID: preferredBottomMapID(),
+      resolve: { [weak app] id in app?.resolveMaterialNote(id, library: directory) },
+      openDocument: { [weak app] id in app?.openGraphDocument(id, library: directory) ?? false },
+      currentDocument: { [weak app] in app?.currentMapDocumentID() },
+      ensureCurrentID: { [weak app] in
+        guard let app, app.root == directory, let url = app.currentURL else { throw CocoaError(.fileNoSuchFile) }
+        return try app.ensureMaterialNoteID(url, library: directory)
+      }, expand: { [weak self] id in self?.expandBottomMap(id) },
+      close: { [weak self] in self?.closeBottomMap() })
+    bottomMapView = view; bottomMapRoot = directory
+    view.onMapChanged = { [weak self] id in
+      guard let self, self.app.root == directory else { return }
+      self.persistBottomMapID(id)
+      self.bottomMapCollapsedTitle.stringValue = "Карта"
+    }
+    view.onCollapse = { [weak self] in self?.collapseBottomMap() }
+    bottomMapDesiredHeight = (app.defaults.dictionary(forKey: "bottomGraphHeightByLibrary")?[bottomMapPreferenceKey()] as? NSNumber).map { CGFloat($0.doubleValue) }
+    if bottomMapShell.superview == nil {
+      bottomMapShell.wantsLayer = true; bottomMapShell.layer?.cornerRadius = Self.dockRadius
+      bottomMapShell.layer?.masksToBounds = true; bottomMapShell.layer?.borderWidth = 0.5
+      bottomMapShell.identifier = NSUserInterfaceItemIdentifier("noteBottomMapShell")
+      bottomMapShell.translatesAutoresizingMaskIntoConstraints = true
+      bottomMapShell.isHidden = true; host.addSubview(bottomMapShell)
+      bottomMapDivider.vertical = false; bottomMapDivider.softLibraryEdge = true
+      bottomMapDivider.identifier = NSUserInterfaceItemIdentifier("noteBottomMapDivider")
+      bottomMapDivider.setAccessibilityElement(true); bottomMapDivider.setAccessibilityRole(.splitter)
+      bottomMapDivider.setAccessibilityLabel("Высота карты")
+      bottomMapDivider.onDrag = { [weak self] delta in self?.resizeBottomMap(delta: delta) }
+      bottomMapDivider.onFinish = { [weak self] in self?.persistBottomMapHeight() }
+      bottomMapDivider.isHidden = true; host.addSubview(bottomMapDivider)
+      let restore = ModernButton(title: "Развернуть", target: self, action: #selector(restoreBottomMap))
+      restore.role = .plain; restore.setAccessibilityIdentifier("noteBottomMapRestore")
+      bottomMapRestoreButton = restore
+      let full = ModernButton()
+      full.role = .plain; full.imagePosition = .imageOnly
+      full.image = NSImage(systemSymbolName: "arrow.up.left.and.arrow.down.right", accessibilityDescription: nil)
+      full.target = self; full.action = #selector(expandCollapsedBottomMap)
+      full.setAccessibilityLabel("Открыть карту полностью"); full.toolTip = "Открыть карту полностью"
+      let close = ModernButton()
+      close.role = .plain; close.imagePosition = .imageOnly
+      close.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
+      close.target = self; close.action = #selector(closeBottomMapAction)
+      close.setAccessibilityLabel("Закрыть карту"); close.toolTip = "Закрыть карту"
+      bottomMapCollapsedHeader.orientation = .horizontal
+      bottomMapCollapsedHeader.alignment = .centerY; bottomMapCollapsedHeader.spacing = ModernSpacing.sm
+      bottomMapCollapsedHeader.edgeInsets = NSEdgeInsets(top: 0, left: ModernSpacing.panelInset, bottom: 0, right: ModernSpacing.panelInset)
+      [bottomMapCollapsedTitle, NSView(), restore, full, close].forEach { bottomMapCollapsedHeader.addArrangedSubview($0) }
+      bottomMapCollapsedHeader.autoresizingMask = [.width, .height]
+      bottomMapShell.addSubview(bottomMapCollapsedHeader)
+    }
+    bottomMapShell.layer?.backgroundColor = ModernPalette.surface.cgColor
+    bottomMapShell.layer?.borderColor = ModernPalette.line.cgColor
+    bottomMapCollapsedTitle.textColor = ModernPalette.muted
+    view.translatesAutoresizingMaskIntoConstraints = true
+    view.autoresizingMask = [.width, .height]; view.frame = bottomMapShell.bounds
+    bottomMapShell.addSubview(view, positioned: .below, relativeTo: bottomMapCollapsedHeader)
+    return view
+  }
+  func resetBottomMapForLibrary() {
+    bottomMapView?.removeFromSuperview(); bottomMapView = nil; bottomMapRoot = nil
+    dock.tabs.removeAll { $0 == "noteMap" }
+    if dock.active == "noteMap" { dock.active = dock.tabs.first }
+    bottomMapRequested = false; bottomMapExplicitlyCollapsed = false; bottomMapDesiredHeight = nil
+    bottomMapShell.isHidden = true; bottomMapDivider.isHidden = true
+  }
+  func syncBottomMap() {
+    if bottomMapRoot != nil && bottomMapRoot != app.root { resetBottomMapForLibrary() }
+    if bottomMapRequested { bottomMapView?.sync(currentID: app.currentMapDocumentID()) }
+    refreshControls()
+  }
+  func toggleBottomMap() {
+    if bottomMapRequested { closeBottomMap(); return }
+    guard !app.quickMode, app.currentURL != nil else { return }
+    app.mapNavigationControlsEnabled = true
+    let firstOpening = bottomMapView == nil || bottomMapRoot != app.root
+    let view = ensureBottomMap()
+    bottomMapRequested = true; bottomMapExplicitlyCollapsed = false
+    let anchor = app.captureEditorScrollAnchor()
+    view.sync(currentID: app.currentMapDocumentID(), chooseInitial: firstOpening)
+    layout()
+    if let anchor { app.restoreEditorScrollAnchor(anchor) }
+    if !reduceMotion && !reduceTransparency {
+      bottomMapShell.layer?.removeAnimation(forKey: "bottomMapReveal")
+      fade(layer: bottomMapShell.layer, from: 0.35, to: 1, duration: 0.16, key: "bottomMapReveal")
+    }
+    refreshControls()
+  }
+  private func collapseBottomMap() {
+    bottomMapExplicitlyCollapsed = true
+    if isBottomMapGrouped { returnBottomMapBelowFromDock() }
+    else { layout() }
+  }
+  /// User explicitly grouped this already-open graph via the ordinary dock
+  /// menu. Moving it back reuses the same view, camera, selected map and data.
+  @objc func returnBottomMapBelowFromDock() {
+    guard dock.tabs.contains("noteMap") else { return }
+    dock.tabs.removeAll { $0 == "noteMap" }
+    if dock.active == "noteMap" { dock.active = dock.tabs.first }
+    if let next = dock.active { activateDockTab(next) }
+    else { persistDock(); layout(); refreshControls() }
+  }
+  @objc private func restoreBottomMap() {
+    bottomMapExplicitlyCollapsed = false
+    layout()
+  }
+  @objc private func closeBottomMapAction() { closeBottomMap() }
+  private func closeBottomMap() {
+    let hadFocus = (app.window.firstResponder as? NSView).map { responder in
+      responder.isDescendant(of: bottomMapShell) || (bottomMapView.map { responder.isDescendant(of: $0) } ?? false)
+    } ?? false
+    let anchor = app.captureEditorScrollAnchor()
+    bottomMapRequested = false; bottomMapExplicitlyCollapsed = false
+    bottomMapShell.layer?.removeAnimation(forKey: "bottomMapReveal")
+    if dock.tabs.contains("noteMap") { closeDockTab("noteMap") }
+    else { layout() }
+    if let anchor { app.restoreEditorScrollAnchor(anchor) }
+    if hadFocus || app.window.firstResponder === mapButton {
+      app.window.makeFirstResponder(app.mode.selectedSegment == 1 ? ((app.preview as NSView?) ?? app.previewContainer) : app.editor)
+    }
+    refreshControls()
+  }
+  @objc private func expandCollapsedBottomMap() { expandBottomMap(bottomMapView?.currentMapID) }
+  private func expandBottomMap(_ id: UUID?) {
+    guard bottomMapRequested else { return }
+    let controller = app.ensureConnectionsMapController()
+    if showFullGraph(controller), let id { _ = controller.chooseMap(id) }
+  }
+  @objc private func returnFromFullGraph() { leaveFullPlanning(); syncBottomMap() }
+  func resizeBottomMap(delta: CGFloat) {
+    guard bottomMapRequested, !locked, !bottomMapDivider.isHidden else { return }
+    let current = bottomMapActuallyCollapsed ? 150 : bottomMapShell.bounds.height
+    let proposed = current + delta
+    if proposed < 110 { bottomMapExplicitlyCollapsed = true }
+    else {
+      bottomMapExplicitlyCollapsed = false
+      bottomMapDesiredHeight = max(150, proposed)
+    }
+    layout()
+  }
+  /// Keep an actually usable document viewport, not merely a tall enough
+  /// outer panel. The previous native layout supplies measured chrome;
+  /// the semantic floor also accounts for title wrapping and find-row
+  /// changes before AppKit has finished the next resize/layout pass.
+  private func minimumMapEditorHeight(for width: CGFloat) -> CGFloat {
+    let documentMinimum: CGFloat = 140
+    if main.showingCanvas { return main.contentTop.constant + documentMinimum }
+    let reading = app.mode.selectedSegment == 1
+    let viewport: NSView = reading ? app.previewContainer : app.editorScroll
+    let visibleChrome = !viewport.isHiddenOrHasHiddenAncestor && main.bounds.height > 0
+      ? max(0, main.bounds.height - viewport.bounds.height) : 0
+    var title: CGFloat = 0
+    if !reading && app.currentURL == nil {
+      let font = app.titleField.font ?? NSFont.systemFont(ofSize: 28)
+      let available = max(120, width - 48)
+      let textWidth = app.readableNoteWidth ? min(available, 760 * CGFloat(app.noteZoom)) : available
+      let value = app.titleField.stringValue.isEmpty ? "Название заметки" : app.titleField.stringValue
+      let rect = (value as NSString).boundingRect(with: NSSize(width: textWidth, height: 10000),
+        options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font])
+      title = max(app.titleHeight.constant, ceil(rect.height) + 2)
+    }
+    let findHeight: CGFloat = app.noteFindExpanded ? max(24, app.workspaceFindBar?.bounds.height ?? 24) + ModernSpacing.sm : 0
+    // Header, actual title/search controls, and footer containing save/status.
+    let top = compact ? (reading ? 4 : ModernSpacing.md + title + 4 + 0.5 + 6) + findHeight
+      : max(app.headerHeight.constant, title + ModernSpacing.xxl) + findHeight
+    let chromeFloor = main.contentTop.constant + top + 60
+    return documentMinimum + max(visibleChrome, chromeFloor)
+  }
+
+  private func layoutBottomMap(in area: NSRect, allowed: Bool, independent: Bool = false) -> NSRect {
+    if independentEditorWindow != nil && !independent { return area }
+    let mapHost = independent ? (independentEditorWindow?.contentView ?? host) : host
+    guard allowed, bottomMapRequested, !app.quickMode, !isHomeVisible,
+      app.currentURL != nil, let view = bottomMapView, area.height > 100 else {
+      bottomMapShell.isHidden = true; bottomMapDivider.isHidden = true; return area
+    }
+    let gap = Self.dockInset
+    let editorMinimum = minimumMapEditorHeight(for: area.width)
+    lastBottomMapMinimumEditorHeight = editorMinimum
+    let maxHeight = max(0, area.height - editorMinimum - gap)
+    bottomMapActuallyCollapsed = bottomMapExplicitlyCollapsed || maxHeight < 150
+    let height = bottomMapActuallyCollapsed ? min(38, max(24, area.height - 60 - gap))
+      : min(maxHeight, max(150, bottomMapDesiredHeight ?? area.height * 0.32))
+    bottomMapShell.frame = NSRect(x: area.minX, y: area.minY, width: area.width, height: height)
+    bottomMapShell.isHidden = false
+    bottomMapDivider.frame = NSRect(x: area.minX, y: area.minY + height, width: area.width, height: gap)
+    let autoCollapsed = maxHeight < 150
+    bottomMapDivider.isHidden = locked || autoCollapsed
+    bottomMapRestoreButton?.isEnabled = !autoCollapsed
+    bottomMapRestoreButton?.toolTip = autoCollapsed ? "Увеличить высоту окна или открыть карту полностью" : "Развернуть карту"
+    mapHost.addSubview(bottomMapShell, positioned: .above, relativeTo: main)
+    if !bottomMapDivider.isHidden { mapHost.addSubview(bottomMapDivider, positioned: .above, relativeTo: bottomMapShell) }
+    if view.superview !== bottomMapShell {
+      view.removeFromSuperview()
+      bottomMapShell.addSubview(view, positioned: .below, relativeTo: bottomMapCollapsedHeader)
+      view.autoresizingMask = [.width, .height]
+    }
+    view.frame = bottomMapShell.bounds
+    view.isHidden = bottomMapActuallyCollapsed
+    bottomMapCollapsedHeader.frame = bottomMapShell.bounds
+    bottomMapCollapsedHeader.isHidden = !bottomMapActuallyCollapsed
+    return NSRect(x: area.minX, y: area.minY + height + gap, width: area.width,
+      height: max(1, area.height - height - gap))
+  }
+
   private func layoutStandardWorkspace() {
     let width = host.bounds.width, height = host.bounds.height, gap = Self.dockInset
     guard width > 0, height > 0 else { return }
@@ -3041,7 +4076,8 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     app.sidebarView.isHidden = sidebar.isHidden; app.menuVisible = !sidebar.isHidden
     sidebar.header.isHidden = true; sidebar.contentTop.constant = 0
     place(sidebar, in: layout.library)
-    main.isHidden = false; place(main, in: editorArea)
+    let editorWithMap = layoutBottomMap(in: editorArea, allowed: !isBottomMapGrouped)
+    main.isHidden = false; place(main, in: editorWithMap)
     if !detachedDockTabs.contains("folders") { standardNavigation?.isHidden = true }
     for panel in [main, sidebar, toolsPanel].compactMap({ $0 }) {
       panel.resizeEnabled = false; panel.grip.isHidden = true
@@ -3055,7 +4091,9 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     let folders = auxVisible && dock.active == "folders"
     standardInspector = dock.tabs.contains("info")
     toolsPanel.isHidden = !outline
-    let planningVisible = auxVisible && !outline && !folders
+    let mapTab = auxVisible && dock.active == "noteMap" && isBottomMapGrouped
+    let planningVisible = auxVisible && !outline && !folders && !mapTab
+    if isBottomMapGrouped { bottomMapView?.isHidden = !mapTab }
     standardPlanningContent = planningVisible
     standardPlanning?.setActive(planningVisible); standardPlanning?.isHidden = !planningVisible
     auxiliaryShell.isHidden = !auxVisible
@@ -3073,6 +4111,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     auxiliaryShell.layoutSubtreeIfNeeded()
     if outline { mountDockContent(toolsPanel); toolsPanel.isHidden = false }
     if folders, !detachedDockTabs.contains("folders"), let nav = standardNavigation { mountDockView(nav); nav.isHidden = false }
+    if mapTab, let view = bottomMapView { mountDockView(view); view.isHidden = false }
     if planningVisible, let planning = standardPlanning { mountDockView(planning); planning.isHidden = false }
     if auxVisible { host.addSubview(auxiliaryShell, positioned: .above, relativeTo: nil); rebuildDockBar() }
     applyCompactChrome(deferTitleMeasurement: true)
@@ -3113,6 +4152,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     c[0].constant = frame.x; c[1].constant = frame.y; c[2].constant = frame.width; c[3].constant = frame.height
   }
   func setSidebarVisible(_ visible: Bool) {
+    if isPersonalProfileVisible { setPersonalProfileLibraryVisible(visible); return }
     leaveFullPlanning()
     revealWorkAreaIfNeeded()
     beginPanelTransition(); defer { endPanelTransition() }
@@ -3226,6 +4266,8 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     let background = ModernPalette.dark ? ModernPalette.color("#111114") : ModernPalette.color("#E8E9EF")
     let surface = standardLayout ? ModernPalette.workspaceBackground : background
     host.wantsLayer = true; host.layer?.backgroundColor = surface.cgColor
+    if Thread.isMainThread, let page = personalProfilePage { MainActor.assumeIsolated { page.refreshAppearance() } }
+    if Thread.isMainThread, let manager = layoutManager { MainActor.assumeIsolated { manager.refreshStyle() } }
     app.window.backgroundColor = surface
     app.applyLibrarySurface(standard: standardLayout)
     standardNavigation?.applyStyle()
@@ -3233,6 +4275,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
     standardPlanning?.applyStyle()
     refreshAuxiliaryAppearance("board")
     refreshAuxiliaryAppearance("reminders")
+    syncDocumentSurface()
     for (_, panel) in panels {
       panel.applyStyle()
       panel.layer?.cornerRadius = standardLayout ? ((panel === main || panel === sidebar) ? Self.dockRadius : 0) : 24
@@ -3250,6 +4293,9 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
       panel.grip.needsDisplay = true
     }
     read.contentTintColor = ModernPalette.muted
+    bottomMapShell.layer?.backgroundColor = ModernPalette.surface.cgColor
+    bottomMapShell.layer?.borderColor = ModernPalette.line.cgColor
+    bottomMapCollapsedTitle.textColor = ModernPalette.muted
     info?.window?.backgroundColor = ModernPalette.surface
     if fullWorkspaceActive {
       fullPlanningShell.layer?.backgroundColor = ModernPalette.surface.cgColor
@@ -3271,8 +4317,7 @@ final class FloatingWorkspace: NSObject, NSMenuDelegate {
       NSLayoutConstraint.activate(compactEditorLayout)
       bodyWithoutSearch?.isActive = !app.noteFindExpanded
       bodyWithSearch?.isActive = app.noteFindExpanded
-      titleDivider.isHidden = false; folderRow?.isHidden = true
-      titleDivider.layer?.backgroundColor = ModernPalette.line.withAlphaComponent(0.5).cgColor
+      titleDivider.isHidden = true; folderRow?.isHidden = true
       let inset = NSSize(width: standardLayout ? app.editor.textContainerInset.width : 0, height: ModernSpacing.xs)
       if app.editor.textContainerInset != inset { app.editor.textContainerInset = inset }
     } else {
@@ -3456,7 +4501,8 @@ final class WorkspaceWindowTabs: NSObject {
   }
   func refreshStrip() {
     hideStrip()
-    guard let active, !app.quickMode, active.isVisible, !active.styleMask.contains(.fullScreen) else { return }
+    guard let active, !app.quickMode, app.floatingWorkspace?.isSettingsVisible != true,
+      active.isVisible, !active.styleMask.contains(.fullScreen) else { return }
     let height = CGFloat(members.count * 36 + 8)
     let content = NSView(frame: NSRect(x: 0, y: 0, width: 34, height: height))
     content.wantsLayer = true; content.layer?.cornerRadius = 12

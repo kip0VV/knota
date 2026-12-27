@@ -14,15 +14,12 @@ cat > "$test_app/Contents/Info.plist" <<'PLIST'
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>
 PLIST
-cp "$project_root"/Resources/*.js "$project_root"/Resources/*.css "$test_app/Contents/Resources/"
+cp "$project_root"/Resources/*.js "$project_root"/Resources/*.css "$project_root"/Resources/AppIcon.icns "$test_app/Contents/Resources/"
 source_files=()
 while IFS= read -r -d '' source_file; do source_files+=("$source_file"); done < <(find "$project_root/Sources" -name '*.swift' ! -name main.swift -print0)
 suite=NavigationRevision
-case "${1:-}" in
-  --panel-tabs) suite=PanelTabs; shift ;;
-  --editor-polish) suite=EditorPolish; shift ;;
-esac
-xcrun swiftc -whole-module-optimization -num-threads 3 -swift-version 5 "${source_files[@]}" "$project_root/Tests/$suite/main.swift" \
+source "$project_root/scripts/qa-native-build.sh"
+qa_swiftc "$project_root" -whole-module-optimization -num-threads 3 -swift-version 5 "${source_files[@]}" "$project_root/Tests/$suite/main.swift" \
   -framework Cocoa -framework WebKit -framework QuartzCore -framework Carbon -framework UserNotifications \
   -framework CoreML -framework EventKit -o "$test_app/Contents/MacOS/NavigationRevisionTests"
-"$test_app/Contents/MacOS/NavigationRevisionTests" "$@" 2>&1 | tee "$project_root/build/navigation-revision-test-result.txt"
+python3 -u "$project_root/scripts/run-native-test.py" --sample "$project_root/build/navigation-revision.sample.txt" -- "$test_app/Contents/MacOS/NavigationRevisionTests" "$@" 2>&1 | tee "$project_root/build/navigation-revision-test-result.txt"

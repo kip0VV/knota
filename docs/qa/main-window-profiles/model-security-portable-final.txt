@@ -1,0 +1,94 @@
+PASS lookup on first use performs no writes
+PASS offline persistent UUID/name/avatar/version
+PASS first profile idempotent
+PASS invalid accent rejects write
+PASS invalid name rejects write
+PASS two processes preserve disjoint fields
+PASS stale revision from open sheet rejected
+PASS binding lookup read-only
+PASS decline does not create backup/owner
+PASS still unmodified
+PASS only current legacy state captured
+PASS legacy migration failure leaves no owner
+PASS complete backup exists before mutation
+PASS all source UUIDs and bytes preserved
+PASS retry reuses verified original backup
+PASS reopen idempotent
+PASS fresh Mac sees existing owner before creating any profile
+PASS foreign ownership visible explicitly
+PASS foreign claim denied even with confirmation
+PASS copy retains portable IDs
+PASS copy write not routed to original
+PASS trash receipt truthful, scoped and idempotent
+PASS copy has independent trash
+PASS move maintains owner and same-volume trash
+PASS trash path reuse never opens wrong file
+PASS empty system trash is not recreated
+PASS corrupt owner never overwritten
+PASS malformed original preserved
+PASS symlink hidden folder rejected
+PASS backup write error prevents claim
+PASS write failure leaves source untouched
+PASS two concurrent migrators single owner
+PASS rollback into fresh folder restores pre-migration snapshot
+PASS restore does not overwrite changed copy
+PASS corrupt profile does not silently reset
+PASS corrupt profile bytes unchanged
+LOCAL PROFILE PASS 36
+PASS: cold entry locked without reading Keychain or requesting UI
+PASS: cancel does not reveal contents
+PASS: unavailable Keychain credential does not reveal contents
+PASS: successful system adapter unlocks this profile only
+PASS: write failure retains dirty editor, without publishing an empty screen
+PASS: no early auto-lock
+PASS: failed automatic save reported, dirty contents retained
+PASS: auto-lock covers only after flush
+PASS: manual-only policy never auto-locks
+PASS: explicit lock works independently of idle policy
+PASS: disabling protection requires successful authentication
+PASS: authenticated disable releases widget gate before refreshing content
+PASS: opt-in scrubs widget data before storing policy
+PASS: inactive owner cannot unlock
+PASS: missing gate hides legacy snapshots
+PASS: explicit legacy activation clears unknown old snapshots
+PASS: legacy identity survives reopening without an account or profile
+PASS: legacy library switch preserves principal and changes scope
+PASS: valid same-owner closed-host completion works
+PASS: old profile intent cannot change another owner's navigation
+PASS: all four kinds' three payloads removed
+PASS: date list and canvas provider input contains no content even if old bytes reappear
+PASS: favorites provider input contains no content even if old bytes reappear
+PASS: day plan provider input contains neither tasks nor owner key while private
+PASS: all stale intents denied; pending journal not lost
+PASS: racing publisher cannot retain its snapshot after opt-in
+PASS: corrupt policy fails closed
+PASS: new owner can start only with clean snapshots
+PASS: named profile cannot downgrade to legacy, even if its manifest disappears
+PROFILE SECURITY: 29 behavioral checks; system credential dialog and WidgetKit desktop delivery NOT exercised.
+✔ exports nested notes, legacy metadata, Markdown, math, colors and internal links (32.934417ms)
+✔ escapes raw HTML, hostile names and plaintext; blocks executable Markdown and remote images (8.423ms)
+✔ does not traverse symlinks, hidden entries or app bundles; export is reproducible (14.892417ms)
+✔ rejects existing output, output inside library, empty libraries and invalid UTF-8 (1.477459ms)
+✔ does not strip ordinary prose or invalid dates as metadata (0.15ms)
+✔ search normalizes case, spaces and Unicode; browser input hides notes and TOC together (0.686666ms)
+✔ CLI produces an artifact and reports misuse with a failing exit status (213.317875ms)
+✔ portable identity strips exactly the reserved trailing marker and separator (0.468958ms)
+✔ paired board metadata is hidden without removing prose, authored markers, or source bytes (8.374792ms)
+✔ portable link route rejects path, fragments, credentials, duplicate or invalid parameters (0.187ms)
+✔ catalog resolves unique portable IDs after renames, safely marks absent/conflicting links, and preserves text (8.167167ms)
+✔ existing notes exporter ignores a bound library owner; source and export stay identical (41.144ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 384.723583
+PASS: sample formulas, delimiters, indices, code, escapes, prices, malformed and unsafe TeX
+PASS: all color styles, nesting, Markdown/math, multiline, code, escapes and unsafe input
+PASS: colored headings h1–h6, existing wrapped headings, paragraphs, lists, quotes and literal code
+PASS: colored italic, inline code, links, lists, quotes and table cells
+PASS: parser-aware source edits, nested quoted fences, partial clearing and unique Unicode heading IDs
+PASS: restrictive color policy, malformed tables, whole formulas/code, and table color recovery
+knota 0.13.0 (build 82): app, widgets and changelog match.

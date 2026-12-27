@@ -1,0 +1,11 @@
+File Doesn't Exist, Will Create: <test-temp>//knota-controls-audit.PLkfs6/ControlReferenceTests.app/Contents/Info.plist
+Sources/SimpleNotes/ModernInterface.swift:684:10: warning: 'onChange(of:perform:)' was deprecated in macOS 14.0: Use `onChange` with a two or zero parameter action closure instead. [#DeprecatedDeclaration]
+682 |         .contentShape(Rectangle())
+683 |         .onHover { hovering = $0 }
+684 |         .onChange(of: windowState) { if $0 == .inactive { hovering=false } }
+    |          `- warning: 'onChange(of:perform:)' was deprecated in macOS 14.0: Use `onChange` with a two or zero parameter action closure instead. [#DeprecatedDeclaration]
+685 |     }
+686 |   }
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+PASS ProfilePresentation: 144 checks (native popups, AX/keyboard, adaptive lists, custom/system accent contrast).

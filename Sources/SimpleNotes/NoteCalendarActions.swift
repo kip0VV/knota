@@ -166,7 +166,7 @@ extension NotesApp {
   func application(_ application: NSApplication, open urls: [URL]) {
     guard let link = urls.first(where: { $0.scheme?.lowercased() == "simplenotes" }) else { return }
     if Self.isUtilityWidgetLink(link) { cancelPendingRegularWindowForUtilityWidget() }
-    if !startupComplete { pendingCalendarNoteURL = link; return }
+    if !startupComplete { pendingCalendarNoteURL = link; if profileAccessBlocked { revealProfileLock() }; return }
     openCalendarNoteURL(link)
   }
   static func isUtilityWidgetLink(_ link: URL) -> Bool {
@@ -174,6 +174,7 @@ extension NotesApp {
     return ["date-board", "day-plan", "refresh-widgets"].contains(route)
   }
   func openCalendarNoteURL(_ link: URL) {
+    guard allowProfileContent() else { pendingCalendarNoteURL = link; return }
     guard link.scheme?.lowercased() == "simplenotes" else { return }
     switch link.host?.lowercased() {
     case "note-id":
@@ -202,7 +203,8 @@ extension NotesApp {
       let items = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems
       // A cached or pre-redesign widget timeline can outlive a library switch.
       // A relative path alone cannot prove which library it came from.
-      guard items?.first(where: { $0.name == "library" })?.value == WidgetBoardBridge.libraryKey(root),
+      guard WidgetBoardBridge.acceptsFavoriteOwner(items?.first(where: { $0.name == "owner" })?.value),
+        items?.first(where: { $0.name == "library" })?.value == WidgetBoardBridge.libraryKey(root),
         let path = items?.first(where: { $0.name == "id" })?.value,
         favoritePaths.contains(path), let url = validatedFavoriteURL(path) else {
         if isHomeVisible { showWorkArea() }

@@ -1,0 +1,318 @@
+QA output: <exact-qa>/bottom-map
+Sources/SimpleNotes/ModernInterface.swift:684:10: warning: 'onChange(of:perform:)' was deprecated in macOS 14.0: Use `onChange` with a two or zero parameter action closure instead. [#DeprecatedDeclaration]
+682 |         .contentShape(Rectangle())
+683 |         .onHover { hovering = $0 }
+684 |         .onChange(of: windowState) { if $0 == .inactive { hovering=false } }
+    |          `- warning: 'onChange(of:perform:)' was deprecated in macOS 14.0: Use `onChange` with a two or zero parameter action closure instead. [#DeprecatedDeclaration]
+685 |     }
+686 |   }
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+PASS 1: Native alert uses bundled bitmap representations, no IconServices
+PASS 2: Actual native alert content draws the supplied bitmap with no lazy system icon
+PASS 3: Isolated application index ready
+PASS 4: Map closed by default
+PASS 5: Actual WebKit road map content rendered
+PASS 6: Wide reader button shows full Russian label without clipping
+PASS 7: Reading starts at deep actual paragraph
+CAPTURE <exact-qa>/bottom-map/snapshots/01-before-reading.png
+PASS 8: Bottom map visible below live editor
+PASS 9: Opening map does not resize/move library or outer window
+PASS 10: Map and editor share original horizontal extent
+PASS 11: Separate panels with visible vertical gap
+PASS 12: Initial map occupies roughly a third of note
+PASS 13: Actual Markdown reading width and anchor retained
+PASS 14: Initial chosen map contains current document
+PASS 15: Opening makes no data writes
+CAPTURE <exact-qa>/bottom-map/snapshots/02-open-bottom-map.png
+PASS 16: Bottom zoom changes actual viewport
+PASS 17: Bottom zoom changes local camera only
+PASS 18: Empty-canvas drag pans actual lower viewport
+PASS 19: Pan does not persist composition or shared camera
+PASS 20: Compact bottom header contains only map/search and expand/close
+PASS 21: All four header controls have native compact hit targets
+PASS 22: Blank canvas opens actual map context actions without selecting or changing document
+PASS 23: Context action selects current card without opening or editing document
+PASS 24: Contextual current reveal only changes local camera
+PASS 25: Actual click selects exact card ID
+PASS 26: Card context retains normal navigation plus map-level commands
+PASS 27: Context opens exact card action without navigation
+PASS 28: Right arrow selects next actual card without opening
+PASS 29: Left arrow restores target before Go
+PASS 30: Selected card action does not overlap zoom dock: connectionsMapOpen
+PASS 31: Selected card action does not overlap zoom dock: connectionsMapSelectedActions
+PASS 32: Click selects future target without opening
+CAPTURE <exact-qa>/bottom-map/snapshots/03-selected-card.png
+PASS 33: Перейти opens Python in same reader
+PASS 34: Same window, reader and bottom map stay live
+PASS 35: Navigation preserves map orientation and library
+PASS 36: Navigation modifies neither composition nor persisted camera
+CAPTURE <exact-qa>/bottom-map/snapshots/04-python-reading.png
+PASS 37: Back resolves original note
+PASS 38: Back restores actual reading anchor
+PASS 39: Back preserves map orientation/current marker
+CAPTURE <exact-qa>/bottom-map/snapshots/05-back-reading.png
+PASS 40: Forward restores Python reading anchor
+PASS 41: Return road before resize
+PASS 42: Divider drag changes only editor/map heights
+PASS 43: Resize preserves camera
+CAPTURE <exact-qa>/bottom-map/snapshots/06-resized-map.png
+PASS 44: Explicit context collapse retains compact map header
+PASS 45: Context collapse and restore retain user height, local camera and selected map
+PASS 46: Same main window hosts full graph
+PASS 47: Full graph shares selected composition
+CAPTURE <exact-qa>/bottom-map/snapshots/07-full-map.png
+PASS 48: Full graph uses the actual same searchable selector
+PASS 49: Full map selector presents all four same named maps
+PASS 50: Full selector visibly marks currently selected map
+PASS 51: Long map title remains available via actual row tooltip
+CAPTURE <exact-qa>/bottom-map/snapshots/07a-full-map-picker.png
+PASS 52: Escape dismisses full map selector
+PASS 53: Full map selector closed
+PASS 54: Actual click selects exact card ID
+PASS 55: Selected card action does not overlap zoom dock: connectionsMapOpen
+PASS 56: Selected card action does not overlap zoom dock: connectionsMapSelectedActions
+PASS 57: Full camera does not overwrite bottom camera
+PASS 58: Full zoom never rewrites map file
+PASS 59: Original note and opened bottom map restored
+PASS 60: Return restores map height and library geometry
+PASS 61: Return restores reading and independent camera
+PASS 62: Reading anchor restored after full graph
+CAPTURE <exact-qa>/bottom-map/snapshots/08-return-map.png
+PASS 63: Map closes, original reading restored
+PASS 64: Closing map returns keyboard focus to live reader
+PASS 65: Close restores exact original native panel geometry
+PASS 66: Closing restores actual WebKit scroll position
+CAPTURE <exact-qa>/bottom-map/snapshots/09-after-close-reading.png
+PASS 67: Reopen remembers named map and user height
+PASS 68: Reopen retains local bottom camera
+PASS 69: Actual click selects exact card ID
+PASS 70: Editing stays editing in same live panel
+PASS 71: Back restores actual NSTextView selection
+PASS 72: Back restores editor scroll vicinity
+CAPTURE <exact-qa>/bottom-map/snapshots/10-edit-selection.png
+PASS 73: Actual click selects exact card ID
+PASS 74: Double-click opens actual card in editor
+PASS 75: Back after double-click
+PASS 76: Search popup displayed
+PASS 77: Unique search choice: Дополнительная карта B
+CAPTURE <exact-qa>/bottom-map/snapshots/12a-map-picker.png
+PASS 78: Return/Escape handled in actual search control
+PASS 79: Picker closes after keyboard command
+PASS 80: Escape on map search keeps selected map
+PASS 81: Navigation never alters original Markdown
+PASS 82: Entire navigation scenario leaves persisted composition exact
+PASS 83: Search popup displayed
+PASS 84: Unique search choice: Дополнительная карта B
+CAPTURE <exact-qa>/bottom-map/snapshots/12a-map-picker.png
+PASS 85: Return/Escape handled in actual search control
+PASS 86: Picker closes after keyboard command
+PASS 87: Explicit alternate map selection
+CAPTURE <exact-qa>/bottom-map/snapshots/11-alternate-map.png
+PASS 88: Search popup displayed
+PASS 89: Unique search choice: Пустая карта C
+PASS 90: Return/Escape handled in actual search control
+PASS 91: Picker closes after keyboard command
+PASS 92: Explicit empty map stays selected, offers add current
+CAPTURE <exact-qa>/bottom-map/snapshots/12-empty-map.png
+PASS 93: Note with no ID has no current card, selected map retained
+PASS 94: Context current reveal is disabled when the note has no card
+PASS 95: Outside-note opens without ID allocation or card
+PASS 96: Visible honest no-membership status
+CAPTURE <exact-qa>/bottom-map/snapshots/13-note-outside-maps.png
+PASS 97: Deleted map leaves no phantom composition
+PASS 98: Deleted map cannot mutate note
+PASS 99: Search popup displayed
+PASS 100: Unique search choice: Учебная карта A
+PASS 101: Return/Escape handled in actual search control
+PASS 102: Picker closes after keyboard command
+PASS 103: Actual click selects exact card ID
+PASS 104: Repeated document cards have distinct selected instance IDs
+PASS 105: Opening duplicate preserves selected instance
+PASS 106: Actual click selects exact card ID
+PASS 107: Unavailable/ambiguous card disables Go
+PASS 108: Selected card action does not overlap zoom dock: connectionsMapSelectedActions
+PASS 109: Return on unavailable/ambiguous card never resolves by similar name
+PASS 110: Actual click selects exact card ID
+PASS 111: Unavailable/ambiguous card disables Go
+PASS 112: Selected card action does not overlap zoom dock: connectionsMapSelectedActions
+PASS 113: Return on unavailable/ambiguous card never resolves by similar name
+PASS 114: Narrow window keeps bottom map accessible without expanding itself
+PASS 115: At 640×430 map automatically collapses to header and keeps useful editor viewport
+PASS 116: Narrow layout retains non-overlapping panels
+PASS 117: Automatic collapse hides impossible resize/restore controls
+PASS 118: Narrow editor mode preserves full accessible label
+CAPTURE <exact-qa>/bottom-map/snapshots/14-narrow-map.png
+PASS 119: Wide return restores user height and exact camera after collapse
+PASS 120: Actual click selects exact card ID
+PASS 121: Selected card action does not overlap zoom dock: connectionsMapOpen
+PASS 122: Selected card action does not overlap zoom dock: connectionsMapSelectedActions
+CAPTURE <exact-qa>/bottom-map/snapshots/14a-narrow-expanded.png
+PASS 123: Search popup displayed
+PASS 124: Unique search choice: Большой граф D
+PASS 125: Return/Escape handled in actual search control
+PASS 126: Picker closes after keyboard command
+PASS 127: Large map opens with readable zoom, not miniature fit-all
+PASS 128: Large map initially displays actual current card
+CAPTURE <exact-qa>/bottom-map/snapshots/14b-large-map.png
+PASS 129: Search popup displayed
+PASS 130: Unique search choice: Учебная карта A
+PASS 131: Return/Escape handled in actual search control
+PASS 132: Picker closes after keyboard command
+PASS 133: Map controls reachable in light appearance
+CAPTURE <exact-qa>/bottom-map/snapshots/15-light-map.png
+PASS 134: Map controls reachable in dark appearance
+CAPTURE <exact-qa>/bottom-map/snapshots/15-dark-map.png
+PASS 135: Map controls reachable in system appearance
+CAPTURE <exact-qa>/bottom-map/snapshots/15-system-map.png
+PASS 136: All original fixture documents unchanged
+PASS 137: Shared map cards, edges and persisted viewport unchanged
+PASS 138: Actual click selects exact card ID
+PASS 139: Actual editor insertion registers dirty draft
+PASS 140: External replacement does not erase unsaved local text
+MODAL OBSERVED [Отмена]: window 13149, visible=true, after 0.08484391667298041s
+MODAL ACTION: Отмена
+MODAL RESPONSE [Отмена]: poll=1, observed=0.0s, elapsed=0.08484391667298041s
+PASS 141: Actual confirmation clicked: Отмена
+PASS 142: Cancelling graph transition preserves unsaved note and editor
+PASS 143: Cancelled transition does not mutate history
+PASS 144: Cancelled transition preserves external file version
+MODAL OBSERVED [Не сохранять]: window 13150, visible=true, after 0.07956908334745094s
+MODAL ACTION: Не сохранять
+MODAL RESPONSE [Не сохранять]: poll=1, observed=0.0s, elapsed=0.07956908334745094s
+PASS 145: Actual confirmation clicked: Не сохранять
+PASS 146: Explicit discard permits graph transition
+PASS 147: Discard leaves external file intact
+PASS 148: Un-ID source has real dirty draft without allocating identity
+PASS 149: Actual click selects exact card ID
+MODAL OBSERVED [Сохранить]: window 13151, visible=true, after 0.08499570834101178s
+MODAL ACTION: Сохранить
+MODAL RESPONSE [Сохранить]: poll=1, observed=0.0s, elapsed=0.08499570834101178s
+PASS 150: Actual confirmation clicked: Сохранить
+PASS 151: Save then navigate to another document
+PASS 152: Explicit Save retains local text in renamed file
+PASS 153: Back resolves atomically saved and renamed un-ID source
+PASS 154: Back restores saved text and editor selection for un-ID source
+PASS 155: Actual click selects exact card ID
+PASS 156: Leave saved synthetic source before external replacement
+PASS 157: Back refuses unrelated external replacement of an un-ID history file
+PASS 158: Refused history target leaves external replacement intact
+PASS 159: Full graph visible
+PASS 160: Actual reachable dropdown command: Новое окно той же карты
+PASS 161: Second native graph window opens
+PASS 162: Two windows initially agree on shared composition
+PASS 163: Second-window camera independent of first
+PASS 164: First window drag persists actual new card coordinate
+PASS 165: Second window observes first drag
+PASS 166: Second window edit persists
+PASS 167: First window observes second drag
+PASS 168: Both window edits reach durable composition, no stale overwrite
+PASS 169: Second window undo command stays available
+PASS 170: Undo in one window reaches the other
+PASS 171: Second window redo command stays available
+PASS 172: Redo in one window reaches the other
+CAPTURE <exact-qa>/bottom-map/snapshots/16-second-window.png
+PASS 173: Bottom panel still open after two-window composition
+PASS 174: Actual reachable dropdown command: Добавить вкладку…
+PASS 175: Actual reachable dropdown command: Карта заметки
+PASS 176: Explicit group command reuses same live map view in auxiliary tab
+CAPTURE <exact-qa>/bottom-map/snapshots/16a-grouped-map.png
+PASS 177: Selecting other real tab hides grouped map
+PASS 178: Selecting map tab reveals same instance
+PASS 179: Actual reachable dropdown command: Вернуть карту под заметку
+PASS 180: Returning map under note preserves view and independent camera
+MODAL OBSERVED [Выбор библиотеки]: window 13156, visible=true, after 0.7042247083445545s
+MODAL WAIT [Выбор библиотеки]: buttons:
+MODAL TIMEOUT [Выбор библиотеки]: polls=162, buttons:
+0   BottomMapAcceptance                 0x0000000100cccf10 $s19BottomMapAcceptance10driveModal__7respondSbSS_yyXESbSo8NSWindowCctFySo7NSTimerCYbcfU_ + 4096
+1   BottomMapAcceptance                 0x0000000100cdc534 $s19BottomMapAcceptance10driveModal__7respondSbSS_yyXESbSo8NSWindowCctFySo7NSTimerCYbcfU_TA + 60
+2   BottomMapAcceptance                 0x0000000100ce9b78 $sSo7NSTimerCIeghg_ABIeyBhy_TR + 72
+3   Foundation                          0x0000000194612d0c __NSFireTimer + 104
+4   CoreFoundation                      0x0000000192ded19c __CFRUNLOOP_IS_CALLING_OUT_TO_A_TIMER_CALLBACK_FUNCTION__ + 32
+5   CoreFoundation                      0x0000000192dece5c __CFRunLoopDoTimer + 980
+6   CoreFoundation                      0x0000000192dec9d4 __CFRunLoopDoTimers + 280
+7   CoreFoundation                      0x0000000192ddd77c __CFRunLoopRun + 1816
+8   CoreFoundation                      0x0000000192e97f3c _CFRunLoopRunSpecificWithOptions + 532
+9   HIToolbox                           0x000000019f919790 RunCurrentEventLoopInMode + 316
+10  HIToolbox                           0x000000019f91cab8 ReceiveNextEventCommon + 488
+11  HIToolbox                           0x000000019faa6b64 _BlockUntilNextEventMatchingListInMode + 48
+12  AppKit                              0x00000001976f9014 _DPSBlockUntilNextEventMatchingListInMode + 236
+13  AppKit                              0x00000001971f6e48 _DPSNextEvent + 588
+14  AppKit                              0x0000000197cbde8c -[NSApplication(NSEventRouting) _nextEventMatchingEventMask:untilDate:inMode:dequeue:] + 688
+15  AppKit                              0x0000000197cbdb98 -[NSApplication(NSEventRouting) nextEventMatchingMask:untilDate:inMode:dequeue:] + 72
+UNVERIFIED: system library chooser remotely rendered; safely cancelled without permissions. Exercising the same guarded production selection method.
+PASS 181: Cancelling system chooser keeps original library/map
+PASS 182: Switched library is indexed
+PASS 183: Switch resets previous map and navigation history
+PASS 184: Production switch rejects non-directory without altering library
+PASS 185: No-map state creates no map file or inherited composition
+PASS 186: No-map library communicates honest empty state
+CAPTURE <exact-qa>/bottom-map/snapshots/17-no-map-library.png
+PASS 187: Original library indexed again
+PASS 188: Returning library resets other map and history
+PASS 189: Returning library restores prior selected map, height and local camera
+PASS 190: Original library composition remains available
+CAPTURE <exact-qa>/bottom-map/snapshots/18-return-library.png
+MODAL OBSERVED [Имя: Карта для проверки команд]: window 13168, visible=true, after 0.06048587497207336s
+MODAL ACTION: Сохранить
+MODAL RESPONSE [Имя: Карта для проверки команд]: poll=1, observed=0.0s, elapsed=0.06048587497207336s
+PASS 191: Actual name alert filled and confirmed: Карта для проверки команд
+PASS 192: Map picker creates exactly one map
+PASS 193: New map is selected and initially empty
+PASS 194: Actual new-note command reachable in document picker
+MODAL OBSERVED [Имя: Создано на карте при проверке]: window 13172, visible=true, after 0.08544358334620483s
+MODAL ACTION: Сохранить
+MODAL RESPONSE [Имя: Создано на карте при проверке]: poll=1, observed=0.0s, elapsed=0.08544358334620483s
+PASS 195: Actual name alert filled and confirmed: Создано на карте при проверке
+PASS 196: New document exists and actual card is rendered
+PASS 197: Create note adds exactly one Markdown, no replacement of existing files
+PASS 198: Card points at new Markdown's portable ID and persists
+PASS 199: Actual reachable dropdown command: Переименовать…
+MODAL OBSERVED [Имя: Переименованная проверочная карта]: window 13175, visible=true, after 0.07943154167151079s
+MODAL ACTION: Сохранить
+MODAL RESPONSE [Имя: Переименованная проверочная карта]: poll=1, observed=0.0s, elapsed=0.07943154167151079s
+PASS 200: Actual name alert filled and confirmed: Переименованная проверочная карта
+PASS 201: Map rename preserves same map ID
+PASS 202: Renaming map preserves card
+PASS 203: Actual click selects exact card ID
+PASS 204: Actual reachable dropdown command: Убрать карточку
+PASS 205: Remove card updates visible and stored map
+PASS 206: Removing card does not delete or alter Markdown
+PASS 207: Undo restores exact card ID and coordinates
+PASS 208: Redo removes card again
+PASS 209: Undo/redo does not mutate document
+PASS 210: Actual reachable dropdown command: Перечитать
+PASS 211: Reload retains persisted deletion and map name
+PASS 212: Actual reachable dropdown command: Удалить карту…
+MODAL OBSERVED [Удалить карту]: window 13179, visible=true, after 0.06811829167418182s
+MODAL ACTION: Удалить карту
+MODAL RESPONSE [Удалить карту]: poll=1, observed=0.0s, elapsed=0.06811829167418182s
+PASS 213: Actual confirmation clicked: Удалить карту
+PASS 214: Deleting test map removes only its record
+PASS 215: Deleting map leaves created document unchanged
+PASS 216: Original fixture files intact after dirty/external and map edits
+BOTTOM MAP QA: 216 passed, 0 failed, captures=26, WebKit pixel composites=8
+PASS 1: Restart seed fixture indexed
+PASS 2: Search popup displayed
+PASS 3: Unique search choice: Selected after restart
+PASS 4: Return/Escape handled in actual search control
+PASS 5: Picker closes after keyboard command
+PASS 6: Seed actual user resize
+PASS 7: Seed actual local camera changed
+PASS 8: Seed selected non-default matching map
+PASS 9: Seed view interactions keep composition exact
+CAPTURE <exact-qa>/bottom-map/snapshots/restart-seed-map.png
+BOTTOM MAP RESTART SEED: 9 passed, 0 failed
+PASS 1: Cold app is genuinely a different process
+PASS 2: Second actual process indexes same synthetic library
+PASS 3: Cold app launch has map closed by default
+PASS 4: Reopening the document does not force any map
+CAPTURE <exact-qa>/bottom-map/snapshots/restart-closed.png
+PASS 5: Cold map visible
+PASS 6: Cold reopen restores chosen matching map
+PASS 7: Cold reopen restores user height
+PASS 8: Cold reopen restores independent camera exactly
+PASS 9: Cross-process view state never changes durable composition
+PASS 10: Cross-process reopen preserves note bytes
+CAPTURE <exact-qa>/bottom-map/snapshots/restart-reopened-map.png
+BOTTOM MAP RESTART CHECK: 10 passed, 0 failed

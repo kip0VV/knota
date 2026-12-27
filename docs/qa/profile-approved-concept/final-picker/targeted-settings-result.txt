@@ -1,0 +1,627 @@
+PASS 1: Actual synthetic library indexed
+PASS 2: Actual original note window has requested 1160×760 content before entering Settings
+PASS 3: Settings actually replaces the existing workspace in the main window
+PASS 4: Actual Settings fills original main window without implicit resize: first opening
+PASS 5: Actual content pane softly rounds both leading corners, retains flush space and no full-height divider: first opening
+PASS 6: Opening Settings preserves preexisting main frame and origin
+PASS 7: Reachable action settings.returnToApp
+PASS 8: Back without any explicit resize retains the original note window frame and content bounds
+PASS 9: Actual Settings fills original main window without implicit resize: reopening
+PASS 10: Actual content pane softly rounds both leading corners, retains flush space and no full-height divider: reopening
+PASS 11: A second Settings visit does not move or shrink the existing main window
+PASS 12: All nine distinct Settings pages exist without a redundant workspace page
+TARGETED APPEARANCE MODE: full geometry matrix omitted locally; default test unchanged
+PASS 13: Reachable action settings.section.Общие
+PASS 14: Actual setting is preserved: settings.startupScreen
+PASS 15: Removed workspace page is not duplicated as a placeholder row
+PASS 16: Actual selector settings.startupScreen contains option Последняя заметка и расположение
+PASS 17: Actual selected value Последняя заметка и расположение
+PASS 18: Real startup control writes existing key
+PASS 19: System increased-contrast need cannot be forcibly disabled by app preference
+PASS 20: Reachable action settings.section.Оформление
+PASS 21: Reachable action settings.appearance.1
+PASS 22: Actual compact contrast control has both real choices
+PASS 23: Actual contrast segmented action
+PASS 24: Native contrast selected state matches user choice
+PASS 25: System selector really follows macOS: light
+PASS 26: Actual compact contrast control has both real choices
+PASS 27: Actual contrast segmented action
+PASS 28: Native contrast selected state matches user choice
+PASS 29: Actual visible title, note sample and search placeholder become more readable in enhanced contrast: light
+PASS 30: Actual enhanced selector locally enables contrast: light
+PASS 31: Clicking the actual contrast segment keeps its selected state and meaningful focus
+PASS 32: Real pointer click on passive settings content removes stuck focus, not selected value or accessible keyboard ring
+PASS 33: Contrast still accepts deliberate native keyboard focus
+PASS 34: Actual Left keyboard action still selects the other contrast choice and retains focus
+Contrast pointer geometry old=(774.5, 462.0), new=(774.5, 462.0)
+PASS 35: Normal pointer selection still reapplies enhanced contrast
+PASS 36: Real semantic text and essential boundary contrast increases: light
+PASS 37: Reachable action settings.section.Общие
+PASS 38: Actual settings background follows selected application palette: Общие
+PASS 39: Real visible primary text follows theme and contrast: Общие / Общие
+PASS 40: Real visible primary text follows theme and contrast: Общие / При запуске
+PASS 41: Real visible primary text follows theme and contrast: Общие / Начальный экран
+PASS 42: Reachable action settings.section.Оформление
+PASS 43: Actual settings background follows selected application palette: Оформление
+PASS 44: Real visible primary text follows theme and contrast: Оформление / Внешний вид
+PASS 45: Real visible primary text follows theme and contrast: Оформление / Акцент
+PASS 46: Real visible primary text follows theme and contrast: Оформление / Контраст
+PASS 47: Real visible primary text follows theme and contrast: Оформление / Шрифт заметки
+PASS 48: Reachable action settings.section.Редактор
+PASS 49: Actual settings background follows selected application palette: Редактор
+PASS 50: Real visible primary text follows theme and contrast: Редактор / Редактор и чтение
+PASS 51: Real visible primary text follows theme and contrast: Редактор / Текст заметки
+PASS 52: Real visible primary text follows theme and contrast: Редактор / Чтение
+PASS 53: Real visible primary text follows theme and contrast: Редактор / Доска
+PASS 54: Real visible primary text follows theme and contrast: Редактор / Дополнительно
+PASS 55: Real visible primary text follows theme and contrast: Редактор / Шрифт и размер
+PASS 56: Real visible primary text follows theme and contrast: Редактор / Ширина текста
+PASS 57: Real visible secondary text follows theme and contrast: Редактор / Комфортная ширина ограничивает длину строки.
+PASS 58: Real visible primary text follows theme and contrast: Редактор / Масштаб текста
+PASS 59: Real visible primary text follows theme and contrast: Редактор / Дата заметки
+PASS 60: Real visible secondary text follows theme and contrast: Редактор / Показывать дату над текстом в режиме чтения.
+PASS 61: Real visible primary text follows theme and contrast: Редактор / Фон доски
+PASS 62: Real visible primary text follows theme and contrast: Редактор / Узор доски
+PASS 63: Real visible primary text follows theme and contrast: Редактор / Импорт стиля
+PASS 64: Real visible primary text follows theme and contrast: Редактор / Стандартный стиль
+PASS 65: Real visible secondary text follows theme and contrast: Редактор / Текст заметок не изменится.
+PASS 66: Reachable action settings.section.Библиотека
+PASS 67: Actual settings background follows selected application palette: Библиотека
+PASS 68: Real visible primary text follows theme and contrast: Библиотека / Библиотека и хранение
+PASS 69: Real visible primary text follows theme and contrast: Библиотека / Папка заметок
+PASS 70: Real visible primary text follows theme and contrast: Библиотека / Отображение
+PASS 71: Real visible primary text follows theme and contrast: Библиотека / Корзина
+PASS 72: Real visible primary text follows theme and contrast: Библиотека / Подключённая библиотека
+PASS 73: Real visible secondary text follows theme and contrast: Библиотека / Файлы остаются в выбранной папке.
+PASS 74: Real visible primary text follows theme and contrast: Библиотека / Сменить библиотеку
+PASS 75: Real visible secondary text follows theme and contrast: Библиотека / При подключении к профилю создаётся резервная копия.
+PASS 76: Real visible primary text follows theme and contrast: Библиотека / Открыть файлы
+PASS 77: Real visible primary text follows theme and contrast: Библиотека / Избранные заметки сверху
+PASS 78: Real visible primary text follows theme and contrast: Библиотека / Удалённые материалы
+PASS 79: Reachable action settings.section.Планирование
+PASS 80: Actual settings background follows selected application palette: Планирование
+PASS 81: Real visible primary text follows theme and contrast: Планирование / Планирование
+PASS 82: Real visible primary text follows theme and contrast: Планирование / Напоминания
+PASS 83: Real visible primary text follows theme and contrast: Планирование / Календарь
+PASS 84: Real visible primary text follows theme and contrast: Планирование / Задачи и даты
+PASS 85: Real visible primary text follows theme and contrast: Планирование / Уведомления о заметках
+PASS 86: Real visible secondary text follows theme and contrast: Планирование / Доставка зависит от разрешений macOS.
+PASS 87: Real visible primary text follows theme and contrast: Планирование / Системные уведомления
+PASS 88: Real visible primary text follows theme and contrast: Планирование / Список напоминаний
+PASS 89: Real visible primary text follows theme and contrast: Планирование / Интеграция с Календарём
+PASS 90: Real visible secondary text follows theme and contrast: Планирование / Связывай заметки с событиями macOS; календарь выбирается для каждой заметки.
+PASS 91: Real visible primary text follows theme and contrast: Планирование / Разрешения календаря
+PASS 92: Real visible primary text follows theme and contrast: Планирование / План на день
+PASS 93: Real visible primary text follows theme and contrast: Планирование / Полотно дат
+PASS 94: Reachable action settings.section.Интеграции
+PASS 95: Actual settings background follows selected application palette: Интеграции
+PASS 96: Real visible primary text follows theme and contrast: Интеграции / Виджеты
+PASS 97: Real visible primary text follows theme and contrast: Интеграции / Доступ и обновление
+PASS 98: Real visible primary text follows theme and contrast: Интеграции / Список по датам
+PASS 99: Real visible secondary text follows theme and contrast: Интеграции / Активные карточки полотна дат, отсортированные по дате и приоритету.
+PASS 100: Real visible primary text follows theme and contrast: Интеграции / Полотно дат
+PASS 101: Real visible secondary text follows theme and contrast: Интеграции / Карточки с их расположением, размером, цветом и оформлением из полотна текущей библиотеки.
+PASS 102: Real visible primary text follows theme and contrast: Интеграции / Избранные заметки
+PASS 103: Real visible secondary text follows theme and contrast: Интеграции / Заметки, отмеченные звёздочкой в библиотеке. Нажатие на запись открывает эту заметку.
+PASS 104: Real visible primary text follows theme and contrast: Интеграции / План на день
+PASS 105: Real visible secondary text follows theme and contrast: Интеграции / Дела на сегодня или завтра, их время, порядок и отметки. День можно менять, а дела отмечать прямо в виджете.
+PASS 106: Real visible primary text follows theme and contrast: Интеграции / Размещение на рабочем столе
+PASS 107: Real visible primary text follows theme and contrast: Интеграции / Публикация данных
+PASS 108: Real visible secondary text follows theme and contrast: Интеграции / Разрешить виджетам получать данные подключённой библиотеки.
+PASS 109: Real visible primary text follows theme and contrast: Интеграции / Источник и содержимое
+PASS 110: Real visible secondary text follows theme and contrast: Интеграции / Данные текущей подключённой библиотеки. Размер и окраску выбирают в macOS.
+PASS 111: Real visible primary text follows theme and contrast: Интеграции / Источник и содержимое
+PASS 112: Real visible secondary text follows theme and contrast: Интеграции / Данные текущей подключённой библиотеки. Размер и окраску выбирают в macOS.
+PASS 113: Real visible primary text follows theme and contrast: Интеграции / Источник и содержимое
+PASS 114: Real visible secondary text follows theme and contrast: Интеграции / Данные текущей подключённой библиотеки. Размер и окраску выбирают в macOS.
+PASS 115: Real visible primary text follows theme and contrast: Интеграции / Источник и содержимое
+PASS 116: Real visible secondary text follows theme and contrast: Интеграции / Данные текущей подключённой библиотеки. Размер и окраску выбирают в macOS.
+PASS 117: Reachable action settings.section.Горячие клавиши
+PASS 118: Actual settings background follows selected application palette: Горячие клавиши
+PASS 119: Real visible primary text follows theme and contrast: Горячие клавиши / Сочетания клавиш
+PASS 120: Real visible primary text follows theme and contrast: Горячие клавиши / Быстрая заметка
+PASS 121: Real visible primary text follows theme and contrast: Горячие клавиши / Заметки
+PASS 122: Real visible primary text follows theme and contrast: Горячие клавиши / Навигация
+PASS 123: Real visible primary text follows theme and contrast: Горячие клавиши / Масштаб
+PASS 124: Real visible primary text follows theme and contrast: Горячие клавиши / Форматирование
+PASS 125: Real visible primary text follows theme and contrast: Горячие клавиши / Работа с файлами
+PASS 126: Real visible primary text follows theme and contrast: Горячие клавиши / Напоминания
+PASS 127: Real visible primary text follows theme and contrast: Горячие клавиши / Оформление
+PASS 128: Real visible primary text follows theme and contrast: Горячие клавиши / Сочетания приложения
+PASS 129: Real visible primary text follows theme and contrast: Горячие клавиши / Инструменты доски
+PASS 130: Real visible primary text follows theme and contrast: Горячие клавиши / Из любого приложения
+PASS 131: Real visible primary text follows theme and contrast: Горячие клавиши / Новая заметка
+PASS 132: Real visible primary text follows theme and contrast: Горячие клавиши / Открыть обычное окно
+PASS 133: Real visible primary text follows theme and contrast: Горячие клавиши / Сохранить заметку
+PASS 134: Real visible primary text follows theme and contrast: Горячие клавиши / Новая папка
+PASS 135: Real visible primary text follows theme and contrast: Горячие клавиши / Поиск по всем заметкам
+PASS 136: Real visible primary text follows theme and contrast: Горячие клавиши / Обновить список
+PASS 137: Real visible primary text follows theme and contrast: Горячие клавиши / Поиск в открытой заметке
+PASS 138: Real visible primary text follows theme and contrast: Горячие клавиши / Следующее совпадение
+PASS 139: Real visible primary text follows theme and contrast: Горячие клавиши / Предыдущее совпадение
+PASS 140: Real visible primary text follows theme and contrast: Горячие клавиши / Показать / скрыть библиотеку
+PASS 141: Real visible primary text follows theme and contrast: Горячие клавиши / Чтение
+PASS 142: Real visible primary text follows theme and contrast: Горячие клавиши / Режим фокуса
+PASS 143: Real visible primary text follows theme and contrast: Горячие клавиши / Редактировать текст
+PASS 144: Real visible primary text follows theme and contrast: Горячие клавиши / Недавние заметки
+PASS 145: Real visible primary text follows theme and contrast: Горячие клавиши / Открыть папку темы в Finder
+PASS 146: Real visible primary text follows theme and contrast: Горячие клавиши / Полотно дат
+PASS 147: Real visible primary text follows theme and contrast: Горячие клавиши / Заметку на полотно дат…
+PASS 148: Real visible primary text follows theme and contrast: Горячие клавиши / Открыть всю библиотеку в Finder
+PASS 149: Real visible primary text follows theme and contrast: Горячие клавиши / Увеличить масштаб
+PASS 150: Real visible primary text follows theme and contrast: Горячие клавиши / Уменьшить масштаб
+PASS 151: Real visible primary text follows theme and contrast: Горячие клавиши / Масштаб 100%
+PASS 152: Real visible primary text follows theme and contrast: Горячие клавиши / Жирный
+PASS 153: Real visible primary text follows theme and contrast: Горячие клавиши / Курсив
+PASS 154: Real visible primary text follows theme and contrast: Горячие клавиши / Крупный заголовок
+PASS 155: Real visible primary text follows theme and contrast: Горячие клавиши / Средний заголовок
+PASS 156: Real visible primary text follows theme and contrast: Горячие клавиши / Малый заголовок
+PASS 157: Real visible primary text follows theme and contrast: Горячие клавиши / Маркированный список
+PASS 158: Real visible primary text follows theme and contrast: Горячие клавиши / Нумерованный список
+PASS 159: Real visible primary text follows theme and contrast: Горячие клавиши / Список задач
+PASS 160: Real visible primary text follows theme and contrast: Горячие клавиши / Цитата
+PASS 161: Real visible primary text follows theme and contrast: Горячие клавиши / Код
+PASS 162: Real visible primary text follows theme and contrast: Горячие клавиши / Добавить ссылку
+PASS 163: Real visible primary text follows theme and contrast: Горячие клавиши / Действия с заметкой / папкой
+PASS 164: Real visible primary text follows theme and contrast: Горячие клавиши / Переименовать запись / папку
+PASS 165: Real visible primary text follows theme and contrast: Горячие клавиши / Создать копию
+PASS 166: Real visible primary text follows theme and contrast: Горячие клавиши / Переместить в Корзину…
+PASS 167: Real visible primary text follows theme and contrast: Горячие клавиши / Напомнить о заметке…
+PASS 168: Real visible primary text follows theme and contrast: Горячие клавиши / Отменить напоминание
+PASS 169: Real visible primary text follows theme and contrast: Горячие клавиши / Включить / выключить уведомления
+PASS 170: Real visible primary text follows theme and contrast: Горячие клавиши / Показать / скрыть дату
+PASS 171: Real visible primary text follows theme and contrast: Горячие клавиши / Автоскрытие библиотеки
+PASS 172: Real visible primary text follows theme and contrast: Горячие клавиши / Следующая тема приложения
+PASS 173: Real visible primary text follows theme and contrast: Горячие клавиши / Стандартные сочетания
+PASS 174: Real visible secondary text follows theme and contrast: Горячие клавиши / Восстановить назначения команд приложения. Глобальная клавиша быстрой заметки и клавиши доски сохранятся.
+PASS 175: Real visible primary text follows theme and contrast: Горячие клавиши / Выбор инструмента
+PASS 176: Real visible secondary text follows theme and contrast: Горячие клавиши / «При удержании» временно переключает инструмент.
+PASS 177: Real visible primary text follows theme and contrast: Горячие клавиши / Выделение
+PASS 178: Real visible primary text follows theme and contrast: Горячие клавиши / Перо
+PASS 179: Real visible primary text follows theme and contrast: Горячие клавиши / Текст
+PASS 180: Real visible primary text follows theme and contrast: Горячие клавиши / Ластик
+PASS 181: Real visible primary text follows theme and contrast: Горячие клавиши / Лассо
+PASS 182: Real visible primary text follows theme and contrast: Горячие клавиши / Ладонь
+PASS 183: Real visible primary text follows theme and contrast: Горячие клавиши / Фигуры
+PASS 184: Real visible primary text follows theme and contrast: Горячие клавиши / Замок
+PASS 185: Real visible primary text follows theme and contrast: Горячие клавиши / Стандартные клавиши доски
+PASS 186: Reachable action settings.section.Экспорт PDF
+PASS 187: Actual settings background follows selected application palette: Экспорт PDF
+PASS 188: Real visible primary text follows theme and contrast: Экспорт PDF / Экспорт
+PASS 189: Real visible primary text follows theme and contrast: Экспорт PDF / PDF
+PASS 190: Real visible primary text follows theme and contrast: Экспорт PDF / Заметка
+PASS 191: Real visible secondary text follows theme and contrast: Экспорт PDF / PDF открытой заметки включает её несохранённые изменения.
+PASS 192: Real visible primary text follows theme and contrast: Экспорт PDF / Экспортировать документ
+PASS 193: Real visible secondary text follows theme and contrast: Экспорт PDF / Сохраняется версия для печати в PDF с читаемой светлой страницей.
+PASS 194: Reachable action settings.section.Профиль
+PASS 195: Actual settings background follows selected application palette: Профиль
+PASS 196: Real visible primary text follows theme and contrast: Профиль / Учётная запись
+PASS 197: Real visible primary text follows theme and contrast: Профиль / Блокировка приложения
+PASS 198: Real visible primary text follows theme and contrast: Профиль / Блокировка
+PASS 199: Real visible secondary text follows theme and contrast: Профиль / Системная проверка macOS. Блокировка не шифрует файлы библиотеки.
+PASS 200: Real visible primary text follows theme and contrast: Профиль / Учебный профиль QA
+PASS 201: Reachable action settings.section.Оформление
+PASS 202: Actual native theme cards and live note preview sit side by side at wide size
+PASS 203: Enhanced contrast strengthens actual preview boundary
+SNAPSHOT appearance-enhanced-light (0.0, 0.0, 1160.0, 760.0)
+PASS 204: Actual Settings fills original main window without implicit resize: Enhanced light
+PASS 205: Actual content pane softly rounds both leading corners, retains flush space and no full-height divider: Enhanced light
+PASS 206: Narrow Appearance places actual preview on next vertical row without clipping theme controls
+PASS 207: Enhanced contrast selector remains reachable at narrow size
+SNAPSHOT appearance-enhanced-narrow-light (0.0, 0.0, 640.0, 430.0)
+PASS 208: Reachable action settings.section.Оформление
+PASS 209: Reachable action settings.appearance.2
+PASS 210: Actual compact contrast control has both real choices
+PASS 211: Actual contrast segmented action
+PASS 212: Native contrast selected state matches user choice
+PASS 213: System selector really follows macOS: dark
+PASS 214: Actual compact contrast control has both real choices
+PASS 215: Actual contrast segmented action
+PASS 216: Native contrast selected state matches user choice
+PASS 217: Actual visible title, note sample and search placeholder become more readable in enhanced contrast: dark
+PASS 218: Actual enhanced selector locally enables contrast: dark
+PASS 219: Clicking the actual contrast segment keeps its selected state and meaningful focus
+PASS 220: Real pointer click on passive settings content removes stuck focus, not selected value or accessible keyboard ring
+PASS 221: Contrast still accepts deliberate native keyboard focus
+PASS 222: Actual Left keyboard action still selects the other contrast choice and retains focus
+Contrast pointer geometry old=(774.5, 426.0), new=(774.5, 426.0)
+PASS 223: Normal pointer selection still reapplies enhanced contrast
+PASS 224: Real semantic text and essential boundary contrast increases: dark
+PASS 225: Reachable action settings.section.Общие
+PASS 226: Actual settings background follows selected application palette: Общие
+PASS 227: Real visible primary text follows theme and contrast: Общие / Общие
+PASS 228: Real visible primary text follows theme and contrast: Общие / При запуске
+PASS 229: Real visible primary text follows theme and contrast: Общие / Начальный экран
+PASS 230: Reachable action settings.section.Оформление
+PASS 231: Actual settings background follows selected application palette: Оформление
+PASS 232: Real visible primary text follows theme and contrast: Оформление / Внешний вид
+PASS 233: Real visible primary text follows theme and contrast: Оформление / Акцент
+PASS 234: Real visible primary text follows theme and contrast: Оформление / Контраст
+PASS 235: Real visible primary text follows theme and contrast: Оформление / Шрифт заметки
+PASS 236: Reachable action settings.section.Редактор
+PASS 237: Actual settings background follows selected application palette: Редактор
+PASS 238: Real visible primary text follows theme and contrast: Редактор / Редактор и чтение
+PASS 239: Real visible primary text follows theme and contrast: Редактор / Текст заметки
+PASS 240: Real visible primary text follows theme and contrast: Редактор / Чтение
+PASS 241: Real visible primary text follows theme and contrast: Редактор / Доска
+PASS 242: Real visible primary text follows theme and contrast: Редактор / Дополнительно
+PASS 243: Real visible primary text follows theme and contrast: Редактор / Шрифт и размер
+PASS 244: Real visible primary text follows theme and contrast: Редактор / Ширина текста
+PASS 245: Real visible secondary text follows theme and contrast: Редактор / Комфортная ширина ограничивает длину строки.
+PASS 246: Real visible primary text follows theme and contrast: Редактор / Масштаб текста
+PASS 247: Real visible primary text follows theme and contrast: Редактор / Дата заметки
+PASS 248: Real visible secondary text follows theme and contrast: Редактор / Показывать дату над текстом в режиме чтения.
+PASS 249: Real visible primary text follows theme and contrast: Редактор / Фон доски
+PASS 250: Real visible primary text follows theme and contrast: Редактор / Узор доски
+PASS 251: Real visible primary text follows theme and contrast: Редактор / Импорт стиля
+PASS 252: Real visible primary text follows theme and contrast: Редактор / Стандартный стиль
+PASS 253: Real visible secondary text follows theme and contrast: Редактор / Текст заметок не изменится.
+PASS 254: Reachable action settings.section.Библиотека
+PASS 255: Actual settings background follows selected application palette: Библиотека
+PASS 256: Real visible primary text follows theme and contrast: Библиотека / Библиотека и хранение
+PASS 257: Real visible primary text follows theme and contrast: Библиотека / Папка заметок
+PASS 258: Real visible primary text follows theme and contrast: Библиотека / Отображение
+PASS 259: Real visible primary text follows theme and contrast: Библиотека / Корзина
+PASS 260: Real visible primary text follows theme and contrast: Библиотека / Подключённая библиотека
+PASS 261: Real visible secondary text follows theme and contrast: Библиотека / Файлы остаются в выбранной папке.
+PASS 262: Real visible primary text follows theme and contrast: Библиотека / Сменить библиотеку
+PASS 263: Real visible secondary text follows theme and contrast: Библиотека / При подключении к профилю создаётся резервная копия.
+PASS 264: Real visible primary text follows theme and contrast: Библиотека / Открыть файлы
+PASS 265: Real visible primary text follows theme and contrast: Библиотека / Избранные заметки сверху
+PASS 266: Real visible primary text follows theme and contrast: Библиотека / Удалённые материалы
+PASS 267: Reachable action settings.section.Планирование
+PASS 268: Actual settings background follows selected application palette: Планирование
+PASS 269: Real visible primary text follows theme and contrast: Планирование / Планирование
+PASS 270: Real visible primary text follows theme and contrast: Планирование / Напоминания
+PASS 271: Real visible primary text follows theme and contrast: Планирование / Календарь
+PASS 272: Real visible primary text follows theme and contrast: Планирование / Задачи и даты
+PASS 273: Real visible primary text follows theme and contrast: Планирование / Уведомления о заметках
+PASS 274: Real visible secondary text follows theme and contrast: Планирование / Доставка зависит от разрешений macOS.
+PASS 275: Real visible primary text follows theme and contrast: Планирование / Системные уведомления
+PASS 276: Real visible primary text follows theme and contrast: Планирование / Список напоминаний
+PASS 277: Real visible primary text follows theme and contrast: Планирование / Интеграция с Календарём
+PASS 278: Real visible secondary text follows theme and contrast: Планирование / Связывай заметки с событиями macOS; календарь выбирается для каждой заметки.
+PASS 279: Real visible primary text follows theme and contrast: Планирование / Разрешения календаря
+PASS 280: Real visible primary text follows theme and contrast: Планирование / План на день
+PASS 281: Real visible primary text follows theme and contrast: Планирование / Полотно дат
+PASS 282: Reachable action settings.section.Интеграции
+PASS 283: Actual settings background follows selected application palette: Интеграции
+PASS 284: Real visible primary text follows theme and contrast: Интеграции / Виджеты
+PASS 285: Real visible primary text follows theme and contrast: Интеграции / Доступ и обновление
+PASS 286: Real visible primary text follows theme and contrast: Интеграции / Список по датам
+PASS 287: Real visible secondary text follows theme and contrast: Интеграции / Активные карточки полотна дат, отсортированные по дате и приоритету.
+PASS 288: Real visible primary text follows theme and contrast: Интеграции / Полотно дат
+PASS 289: Real visible secondary text follows theme and contrast: Интеграции / Карточки с их расположением, размером, цветом и оформлением из полотна текущей библиотеки.
+PASS 290: Real visible primary text follows theme and contrast: Интеграции / Избранные заметки
+PASS 291: Real visible secondary text follows theme and contrast: Интеграции / Заметки, отмеченные звёздочкой в библиотеке. Нажатие на запись открывает эту заметку.
+PASS 292: Real visible primary text follows theme and contrast: Интеграции / План на день
+PASS 293: Real visible secondary text follows theme and contrast: Интеграции / Дела на сегодня или завтра, их время, порядок и отметки. День можно менять, а дела отмечать прямо в виджете.
+PASS 294: Real visible primary text follows theme and contrast: Интеграции / Размещение на рабочем столе
+PASS 295: Real visible primary text follows theme and contrast: Интеграции / Публикация данных
+PASS 296: Real visible secondary text follows theme and contrast: Интеграции / Разрешить виджетам получать данные подключённой библиотеки.
+PASS 297: Real visible primary text follows theme and contrast: Интеграции / Источник и содержимое
+PASS 298: Real visible secondary text follows theme and contrast: Интеграции / Данные текущей подключённой библиотеки. Размер и окраску выбирают в macOS.
+PASS 299: Real visible primary text follows theme and contrast: Интеграции / Источник и содержимое
+PASS 300: Real visible secondary text follows theme and contrast: Интеграции / Данные текущей подключённой библиотеки. Размер и окраску выбирают в macOS.
+PASS 301: Real visible primary text follows theme and contrast: Интеграции / Источник и содержимое
+PASS 302: Real visible secondary text follows theme and contrast: Интеграции / Данные текущей подключённой библиотеки. Размер и окраску выбирают в macOS.
+PASS 303: Real visible primary text follows theme and contrast: Интеграции / Источник и содержимое
+PASS 304: Real visible secondary text follows theme and contrast: Интеграции / Данные текущей подключённой библиотеки. Размер и окраску выбирают в macOS.
+PASS 305: Reachable action settings.section.Горячие клавиши
+PASS 306: Actual settings background follows selected application palette: Горячие клавиши
+PASS 307: Real visible primary text follows theme and contrast: Горячие клавиши / Сочетания клавиш
+PASS 308: Real visible primary text follows theme and contrast: Горячие клавиши / Быстрая заметка
+PASS 309: Real visible primary text follows theme and contrast: Горячие клавиши / Заметки
+PASS 310: Real visible primary text follows theme and contrast: Горячие клавиши / Навигация
+PASS 311: Real visible primary text follows theme and contrast: Горячие клавиши / Масштаб
+PASS 312: Real visible primary text follows theme and contrast: Горячие клавиши / Форматирование
+PASS 313: Real visible primary text follows theme and contrast: Горячие клавиши / Работа с файлами
+PASS 314: Real visible primary text follows theme and contrast: Горячие клавиши / Напоминания
+PASS 315: Real visible primary text follows theme and contrast: Горячие клавиши / Оформление
+PASS 316: Real visible primary text follows theme and contrast: Горячие клавиши / Сочетания приложения
+PASS 317: Real visible primary text follows theme and contrast: Горячие клавиши / Инструменты доски
+PASS 318: Real visible primary text follows theme and contrast: Горячие клавиши / Из любого приложения
+PASS 319: Real visible primary text follows theme and contrast: Горячие клавиши / Новая заметка
+PASS 320: Real visible primary text follows theme and contrast: Горячие клавиши / Открыть обычное окно
+PASS 321: Real visible primary text follows theme and contrast: Горячие клавиши / Сохранить заметку
+PASS 322: Real visible primary text follows theme and contrast: Горячие клавиши / Новая папка
+PASS 323: Real visible primary text follows theme and contrast: Горячие клавиши / Поиск по всем заметкам
+PASS 324: Real visible primary text follows theme and contrast: Горячие клавиши / Обновить список
+PASS 325: Real visible primary text follows theme and contrast: Горячие клавиши / Поиск в открытой заметке
+PASS 326: Real visible primary text follows theme and contrast: Горячие клавиши / Следующее совпадение
+PASS 327: Real visible primary text follows theme and contrast: Горячие клавиши / Предыдущее совпадение
+PASS 328: Real visible primary text follows theme and contrast: Горячие клавиши / Показать / скрыть библиотеку
+PASS 329: Real visible primary text follows theme and contrast: Горячие клавиши / Чтение
+PASS 330: Real visible primary text follows theme and contrast: Горячие клавиши / Режим фокуса
+PASS 331: Real visible primary text follows theme and contrast: Горячие клавиши / Редактировать текст
+PASS 332: Real visible primary text follows theme and contrast: Горячие клавиши / Недавние заметки
+PASS 333: Real visible primary text follows theme and contrast: Горячие клавиши / Открыть папку темы в Finder
+PASS 334: Real visible primary text follows theme and contrast: Горячие клавиши / Полотно дат
+PASS 335: Real visible primary text follows theme and contrast: Горячие клавиши / Заметку на полотно дат…
+PASS 336: Real visible primary text follows theme and contrast: Горячие клавиши / Открыть всю библиотеку в Finder
+PASS 337: Real visible primary text follows theme and contrast: Горячие клавиши / Увеличить масштаб
+PASS 338: Real visible primary text follows theme and contrast: Горячие клавиши / Уменьшить масштаб
+PASS 339: Real visible primary text follows theme and contrast: Горячие клавиши / Масштаб 100%
+PASS 340: Real visible primary text follows theme and contrast: Горячие клавиши / Жирный
+PASS 341: Real visible primary text follows theme and contrast: Горячие клавиши / Курсив
+PASS 342: Real visible primary text follows theme and contrast: Горячие клавиши / Крупный заголовок
+PASS 343: Real visible primary text follows theme and contrast: Горячие клавиши / Средний заголовок
+PASS 344: Real visible primary text follows theme and contrast: Горячие клавиши / Малый заголовок
+PASS 345: Real visible primary text follows theme and contrast: Горячие клавиши / Маркированный список
+PASS 346: Real visible primary text follows theme and contrast: Горячие клавиши / Нумерованный список
+PASS 347: Real visible primary text follows theme and contrast: Горячие клавиши / Список задач
+PASS 348: Real visible primary text follows theme and contrast: Горячие клавиши / Цитата
+PASS 349: Real visible primary text follows theme and contrast: Горячие клавиши / Код
+PASS 350: Real visible primary text follows theme and contrast: Горячие клавиши / Добавить ссылку
+PASS 351: Real visible primary text follows theme and contrast: Горячие клавиши / Действия с заметкой / папкой
+PASS 352: Real visible primary text follows theme and contrast: Горячие клавиши / Переименовать запись / папку
+PASS 353: Real visible primary text follows theme and contrast: Горячие клавиши / Создать копию
+PASS 354: Real visible primary text follows theme and contrast: Горячие клавиши / Переместить в Корзину…
+PASS 355: Real visible primary text follows theme and contrast: Горячие клавиши / Напомнить о заметке…
+PASS 356: Real visible primary text follows theme and contrast: Горячие клавиши / Отменить напоминание
+PASS 357: Real visible primary text follows theme and contrast: Горячие клавиши / Включить / выключить уведомления
+PASS 358: Real visible primary text follows theme and contrast: Горячие клавиши / Показать / скрыть дату
+PASS 359: Real visible primary text follows theme and contrast: Горячие клавиши / Автоскрытие библиотеки
+PASS 360: Real visible primary text follows theme and contrast: Горячие клавиши / Следующая тема приложения
+PASS 361: Real visible primary text follows theme and contrast: Горячие клавиши / Стандартные сочетания
+PASS 362: Real visible secondary text follows theme and contrast: Горячие клавиши / Восстановить назначения команд приложения. Глобальная клавиша быстрой заметки и клавиши доски сохранятся.
+PASS 363: Real visible primary text follows theme and contrast: Горячие клавиши / Выбор инструмента
+PASS 364: Real visible secondary text follows theme and contrast: Горячие клавиши / «При удержании» временно переключает инструмент.
+PASS 365: Real visible primary text follows theme and contrast: Горячие клавиши / Выделение
+PASS 366: Real visible primary text follows theme and contrast: Горячие клавиши / Перо
+PASS 367: Real visible primary text follows theme and contrast: Горячие клавиши / Текст
+PASS 368: Real visible primary text follows theme and contrast: Горячие клавиши / Ластик
+PASS 369: Real visible primary text follows theme and contrast: Горячие клавиши / Лассо
+PASS 370: Real visible primary text follows theme and contrast: Горячие клавиши / Ладонь
+PASS 371: Real visible primary text follows theme and contrast: Горячие клавиши / Фигуры
+PASS 372: Real visible primary text follows theme and contrast: Горячие клавиши / Замок
+PASS 373: Real visible primary text follows theme and contrast: Горячие клавиши / Стандартные клавиши доски
+PASS 374: Reachable action settings.section.Экспорт PDF
+PASS 375: Actual settings background follows selected application palette: Экспорт PDF
+PASS 376: Real visible primary text follows theme and contrast: Экспорт PDF / Экспорт
+PASS 377: Real visible primary text follows theme and contrast: Экспорт PDF / PDF
+PASS 378: Real visible primary text follows theme and contrast: Экспорт PDF / Заметка
+PASS 379: Real visible secondary text follows theme and contrast: Экспорт PDF / PDF открытой заметки включает её несохранённые изменения.
+PASS 380: Real visible primary text follows theme and contrast: Экспорт PDF / Экспортировать документ
+PASS 381: Real visible secondary text follows theme and contrast: Экспорт PDF / Сохраняется версия для печати в PDF с читаемой светлой страницей.
+PASS 382: Reachable action settings.section.Профиль
+PASS 383: Actual settings background follows selected application palette: Профиль
+PASS 384: Real visible primary text follows theme and contrast: Профиль / Учётная запись
+PASS 385: Real visible primary text follows theme and contrast: Профиль / Блокировка приложения
+PASS 386: Real visible primary text follows theme and contrast: Профиль / Блокировка
+PASS 387: Real visible secondary text follows theme and contrast: Профиль / Системная проверка macOS. Блокировка не шифрует файлы библиотеки.
+PASS 388: Real visible primary text follows theme and contrast: Профиль / Учебный профиль QA
+PASS 389: Reachable action settings.section.Оформление
+PASS 390: Actual native theme cards and live note preview sit side by side at wide size
+PASS 391: Enhanced contrast strengthens actual preview boundary
+SNAPSHOT appearance-enhanced-dark (0.0, 0.0, 1160.0, 760.0)
+PASS 392: Actual Settings fills original main window without implicit resize: Enhanced dark
+PASS 393: Actual content pane softly rounds both leading corners, retains flush space and no full-height divider: Enhanced dark
+PASS 394: Narrow Appearance places actual preview on next vertical row without clipping theme controls
+PASS 395: Enhanced contrast selector remains reachable at narrow size
+SNAPSHOT appearance-enhanced-narrow-dark (0.0, 0.0, 640.0, 430.0)
+PASS 396: Reachable action settings.section.Оформление
+PASS 397: Appearance contains actual native note text, not a static picture
+PASS 398: Reachable action settings.appearance.1
+PASS 399: Actual note preview updates with live theme selection
+PASS 400: Reachable action settings.appearance.2
+PASS 401: Real preset swatch has accessible color name: olive
+PASS 402: Reachable action settings.appearance.accent.olive
+PASS 403: Actual color-circle selection persists preset: olive
+PASS 404: The existing Account row receives the newly rendered initials avatar immediately, with no tab reopening: olive
+PASS 405: Real preset swatch has accessible color name: sand
+PASS 406: Reachable action settings.appearance.accent.sand
+PASS 407: Actual color-circle selection persists preset: sand
+PASS 408: The existing Account row receives the newly rendered initials avatar immediately, with no tab reopening: sand
+PASS 409: Real preset swatch has accessible color name: rose
+PASS 410: Reachable action settings.appearance.accent.rose
+PASS 411: Actual color-circle selection persists preset: rose
+PASS 412: The existing Account row receives the newly rendered initials avatar immediately, with no tab reopening: rose
+PASS 413: Real preset swatch has accessible color name: mauve
+PASS 414: Reachable action settings.appearance.accent.mauve
+PASS 415: Actual color-circle selection persists preset: mauve
+PASS 416: The existing Account row receives the newly rendered initials avatar immediately, with no tab reopening: mauve
+PASS 417: Real preset swatch has accessible color name: slate
+PASS 418: Reachable action settings.appearance.accent.slate
+PASS 419: Actual color-circle selection persists preset: slate
+PASS 420: The existing Account row receives the newly rendered initials avatar immediately, with no tab reopening: slate
+PASS 421: Real preset swatch has accessible color name: steel
+PASS 422: Reachable action settings.appearance.accent.steel
+PASS 423: Actual color-circle selection persists preset: steel
+PASS 424: The existing Account row receives the newly rendered initials avatar immediately, with no tab reopening: steel
+PASS 425: Real preset swatch has accessible color name: lilac
+PASS 426: Reachable action settings.appearance.accent.lilac
+PASS 427: Actual color-circle selection persists preset: lilac
+PASS 428: The existing Account row receives the newly rendered initials avatar immediately, with no tab reopening: lilac
+PASS 429: Reachable action settings.appearance.accent.olive
+PASS 430: Actual note preview changes highlight when selecting a different color circle
+PASS 431: Actual selector settings.profileAccent contains option Свой цвет
+PASS 432: Actual owned appearance picker attaches as one sheet: settings.accentPicker
+PASS 433: No confusing independent system font/color panel is opened
+PASS 434: Invalid custom color cannot be applied
+PASS 435: Real custom picker previews both exact raw color and actually accessible interface accent
+PASS 436: Valid hexadecimal draft updates all real RGB sliders
+PASS 437: Real red slider draft action
+PASS 438: Slider updates the same draft hex and actual color swatch
+PASS 439: Editing custom draft never writes profile or live appearance before Apply
+SNAPSHOT appearance-custom-color-draft (0.0, 0.0, 460.0, 390.0)
+PASS 440: Reachable action settings.accentPicker.cancel
+PASS 441: Cancel dismisses custom color sheet
+PASS 442: Explicit Cancel restores prior persisted accent and real preview
+PASS 443: Actual selector settings.profileAccent contains option Свой цвет
+PASS 444: Actual owned appearance picker attaches as one sheet: settings.accentPicker
+PASS 445: No confusing independent system font/color panel is opened
+PASS 446: Invalid custom color cannot be applied
+PASS 447: Real custom picker previews both exact raw color and actually accessible interface accent
+PASS 448: Valid hexadecimal draft updates all real RGB sliders
+PASS 449: Real red slider draft action
+PASS 450: Slider updates the same draft hex and actual color swatch
+PASS 451: Editing custom draft never writes profile or live appearance before Apply
+PASS 452: Reachable action settings.accentPicker.apply
+PASS 453: Explicit Apply closes custom accent sheet
+PASS 454: Explicit Apply alone persists custom color and refreshes the actual note preview
+PASS 455: Reachable action settings.profileAccent.custom
+PASS 456: Actual owned appearance picker attaches as one sheet: settings.accentPicker
+PASS 457: No confusing independent system font/color panel is opened
+PASS 458: Native Escape cancels the real attached picker
+PASS 459: Escape in the actual custom-color edit discards its draft
+PASS 460: Reachable action settings.appearance.editNoteFont
+PASS 461: Actual owned appearance picker attaches as one sheet: settings.fontPicker
+PASS 462: No confusing independent system font/color panel is opened
+PASS 463: Real installed font search produces actual matching rows
+PASS 464: Actual selectable font row renders live readable sample of the exact selected installed family
+PASS 465: Invalid font size cannot be applied
+PASS 466: Real font size control updates the actual preview at the draft size
+PASS 467: Appearance font draft leaves live editor, zoom and persisted style untouched before Apply
+SNAPSHOT appearance-font-draft (0.0, 0.0, 550.0, 534.0)
+PASS 468: Reachable action settings.fontPicker.cancel
+PASS 469: Actual font Cancel dismisses sheet
+PASS 470: Cancel font draft changes neither live editor nor stored style
+PASS 471: Reachable action settings.section.Редактор
+PASS 472: Reachable action settings.editor.editFont
+PASS 473: Actual owned appearance picker attaches as one sheet: settings.fontPicker
+PASS 474: No confusing independent system font/color panel is opened
+PASS 475: Real installed font search produces actual matching rows
+PASS 476: Actual selectable font row renders live readable sample of the exact selected installed family
+PASS 477: Invalid font size cannot be applied
+PASS 478: Real font size control updates the actual preview at the draft size
+PASS 479: Appearance font draft leaves live editor, zoom and persisted style untouched before Apply
+PASS 480: Reachable action settings.fontPicker.apply
+PASS 481: Actual font Apply closes the same shared picker
+PASS 482: Apply from Editor uses same owned picker and changes only font/size, retaining colors and zoom
+PASS 483: Reachable action settings.section.Оформление
+PASS 484: Reachable action settings.appearance.resetAction
+PASS 485: Real appearance reset changes exactly theme, contrast and profile accent
+PASS 486: Appearance reset leaves unrelated settings, applied note font and Markdown bytes untouched
+PASS 487: Actual existing note-font action fills purposeful appearance row
+PASS 488: Reachable action settings.appearance.2
+PASS 489: Actual compact contrast control has both real choices
+PASS 490: Actual contrast segmented action
+PASS 491: Native contrast selected state matches user choice
+PASS 492: Actual selector settings.profileAccent contains option Синий
+PASS 493: Actual selected value Синий
+PASS 494: Legacy accent dropdown still uses existing profile storage
+PASS 495: Reachable action settings.section.Редактор
+PASS 496: Native setting search produces actual rows for длина строки
+PASS 497: Keyboard selects the matching real setting
+PASS 498: Result identifies both parameter and its section
+PASS 499: Return reveals selected parameter
+PASS 500: Return clears query and opens exact section
+PASS 501: Actual revealed setting is scrolled into view and briefly highlighted
+SNAPSHOT search-settings-editor-width (0.0, 0.0, 1160.0, 760.0)
+PASS 502: Search highlight returns to neutral, not a latched selection
+PASS 503: Actual selector settings.editor.readingWidth contains option По ширине панели
+PASS 504: Actual selected value По ширине панели
+PASS 505: Actual selector settings.editor.zoomChoice contains option 150%
+PASS 506: Actual selected value 150%
+PASS 507: Width/zoom use real editor preferences
+PASS 508: Broad real search has multiple ordered results
+PASS 509: Actual page/sidebar uses one 2.5pt trackless vertical accent thumb with no reserved gutter: Settings search results
+PASS 510: Actual Down moves to the second result
+PASS 511: Actual Up restores the first result
+PASS 512: Search does not expose note contents
+PASS 513: Escape clears native settings search
+PASS 514: Clearing search preserves the changed setting and its page
+PASS 515: Reachable action settings.section.Библиотека
+PASS 516: Previous favorite ordering is retained
+PASS 517: Actual favorites toggle action
+PASS 518: Favorites control writes existing key
+PASS 519: Real Return opens original View → Panels menu: Закрепить расположение панелей
+PASS 520: Search leads to actual panel command without invented settings row
+PASS 521: Escape closes actual panel menu without toggling any setting or leaving current page
+PASS 522: Real Return opens original View → Panels menu: Полная панель редактора
+PASS 523: Search leads to actual panel command without invented settings row
+PASS 524: Escape closes actual panel menu without toggling any setting or leaving current page
+PASS 525: Search has actual command with menu route, not a fabricated page anchor
+PASS 526: Real Return invokes the layout-manager search command
+PASS 527: Opening manager from Settings search keeps current category and clears search
+PASS 528: Empty actual manager exposes only meaningful creation/reset actions, no disabled fake row controls
+SNAPSHOT layout-manager-empty (0.0, 0.0, 470.0, 320.0)
+PASS 529: Reachable action workspace.layouts.save
+MODAL OBSERVED 15836 true
+MODAL ACTION Сохранить after 0.0016030073165893555
+PASS 530: Actual modal accepted: Сохранить
+PASS 531: Actual manager Create registers one real list row
+PASS 532: Reachable action workspace.layouts.rowActions.0
+PASS 533: Actual selected row's context menu retains all three real layout actions
+MODAL OBSERVED 15838 true
+MODAL ACTION Переименовать after 0.003819108009338379
+PASS 534: Actual modal accepted: Переименовать
+PASS 535: Real context rename updates exact list row
+PASS 536: Context rename changes only saved name, preserves actual geometry and visibility
+PASS 537: Reachable action workspace.layouts.save
+MODAL OBSERVED 15844 true
+MODAL ACTION Сохранить after 0.0027070045471191406
+PASS 538: Actual modal accepted: Сохранить
+PASS 539: Reachable action workspace.layouts.rowActions.1
+PASS 540: Actual selected row's context menu retains all three real layout actions
+MODAL OBSERVED 15848 true
+MODAL ACTION Отмена after 9.703636169433594e-05
+PASS 541: Actual modal accepted: Отмена
+PASS 542: Cancelling actual context deletion leaves selected layout intact
+PASS 543: Reachable action workspace.layouts.rowActions.1
+PASS 544: Actual selected row's context menu retains all three real layout actions
+MODAL OBSERVED 15850 true
+MODAL ACTION Удалить after 0.00011897087097167969
+PASS 545: Actual modal accepted: Удалить
+PASS 546: Confirmed deletion affects exactly selected temporary row
+SNAPSHOT layout-manager-saved (0.0, 0.0, 470.0, 320.0)
+PASS 547: Preserved actual menu command for panel: sidebar
+PASS 548: Preserved actual menu command for panel: editor
+PASS 549: Preserved actual menu command for panel: folders
+PASS 550: Preserved actual menu command for panel: info
+PASS 551: Preserved actual menu command for panel: today
+PASS 552: Preserved actual menu command for panel: board
+PASS 553: Preserved actual menu command for panel: reminders
+PASS 554: Preserved actual menu command for panel: fullTools
+PASS 555: Preserved actual menu command for panel: lock
+PASS 556: Free placement remains reachable from actual View → Panels menu
+PASS 557: Actual View menu command opens layout manager
+PASS 558: Read failure is distinct and cannot silently overwrite malformed stored source
+PASS 559: Reachable action workspace.layouts.retry
+PASS 560: Actual retry recovers restored fixture without rewriting it
+PASS 561: Native Return applies selected real saved layout without replacing document
+PASS 562: Settings remains reachable after applying a saved layout
+PASS 563: Reachable action settings.returnToApp
+PASS 564: Back restores original document
+PASS 565: Returning after explicit layout actions does not further move or resize the window
+PASS 566: Direct PDF action reaches new Export area with exact current note
+PASS 567: Reachable action settings.section.Интеграции
+PASS 568: All four actual widget source groups remain; desktop WidgetKit not invoked
+PASS 569: Widget publication and dependent real refresh control remain in settings
+PASS 570: Unsigned fixture truthfully hides unavailable refresh rather than displaying a fake operation
+PASS 571: Reachable action settings.section.Профиль
+PASS 572: One actual clickable Account profile row begins at the content grid with the real avatar/name and keyboard access
+PASS 573: No separate duplicate profile, bio or edit action blocks remain
+PASS 574: Real compact Account privacy page hides dependent actions while off, no note-content indexing
+PASS 575: Prior profile search term resolves to the same actual account row: имя
+PASS 576: Prior profile search term resolves to the same actual account row: аватар
+PASS 577: Prior profile search term resolves to the same actual account row: фото
+PASS 578: Prior profile search term resolves to the same actual account row: о себе
+PASS 579: Prior profile search term resolves to the same actual account row: био
+PASS 580: Prior profile search term resolves to the same actual account row: редактировать профиль
+PASS 581: Prior profile search term resolves to the same actual account row: активность
+PASS 582: Native setting search produces actual rows for био
+PASS 583: Keyboard selects the matching real setting
+PASS 584: Result identifies both parameter and its section
+PASS 585: Return reveals selected parameter
+PASS 586: Return clears query and opens exact section
+PASS 587: Actual revealed setting is scrolled into view and briefly highlighted
+SNAPSHOT search-settings-account-openPage (0.0, 0.0, 1160.0, 760.0)
+PASS 588: Search highlight returns to neutral, not a latched selection
+PASS 589: Search reveals the shared identity without activating it
+PASS 590: Reachable action settings.account.openPage
+PASS 591: Actual single Account row opens the real personal profile
+PASS 592: Reachable action profile.page.edit
+PASS 593: Former name and bio commands are both preserved in the actual shared profile editor
+PASS 594: Reachable action profile.edit.cancel
+PASS 595: Cancel returns to the actual profile without changing it
+PASS 596: Reachable action profile.page.back
+PASS 597: Profile Back restores the original note after the shared Account route
+PASS 598: Reachable action settings.section.Профиль
+PASS 599: One actual clickable Account profile row begins at the content grid with the real avatar/name and keyboard access
+PASS 600: No separate duplicate profile, bio or edit action blocks remain
+PASS 601: Reachable action settings.returnToApp
+PASS 602: Final Settings Back retains actual prior frame without explicit resize
+PASS 603: Settings including search, profile values and layout changes leave Markdown itself unchanged
+SETTINGS SEED RESULT: 603 passed; 0 failed

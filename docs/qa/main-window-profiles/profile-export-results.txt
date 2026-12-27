@@ -1,0 +1,20 @@
+✔ exports nested notes, legacy metadata, Markdown, math, colors and internal links (45.826917ms)
+✔ escapes raw HTML, hostile names and plaintext; blocks executable Markdown and remote images (13.131042ms)
+✔ does not traverse symlinks, hidden entries or app bundles; export is reproducible (19.989792ms)
+✔ rejects existing output, output inside library, empty libraries and invalid UTF-8 (1.911375ms)
+✔ does not strip ordinary prose or invalid dates as metadata (0.176792ms)
+✔ search normalizes case, spaces and Unicode; browser input hides notes and TOC together (0.825833ms)
+✔ CLI produces an artifact and reports misuse with a failing exit status (407.616708ms)
+✔ portable identity strips exactly the reserved trailing marker and separator (0.585292ms)
+✔ paired board metadata is hidden without removing prose, authored markers, or source bytes (9.996292ms)
+✔ portable link route rejects path, fragments, credentials, duplicate or invalid parameters (0.185917ms)
+✔ catalog resolves unique portable IDs after renames, safely marks absent/conflicting links, and preserves text (10.041208ms)
+✔ existing notes exporter ignores a bound library owner; source and export stay identical (56.376667ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 619.137458

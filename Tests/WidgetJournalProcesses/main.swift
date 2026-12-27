@@ -34,6 +34,10 @@ func check(_ value: @autoclosure () throws -> Bool, _ why: String, line: UInt = 
   passed += 1
 }
 func encode<T: Encodable>(_ value: T, to file: URL) throws {
+  if file == snapshotFile, let next = value as? DayPlanSnapshot {
+    // Stable synthetic profile for the host that owns all phases.
+    try ProfileSecurityWidgetGate.configure(.init(owner: UUID(uuidString: "1A8E3136-A08B-46B8-B22F-2ED0234B1D7F")!, libraryKey: next.libraryKey, hidden: false), at: appGroup)
+  }
   let encoder = JSONEncoder(); encoder.outputFormatting = .sortedKeys
   try encoder.encode(value).write(to: file, options: .atomic)
 }

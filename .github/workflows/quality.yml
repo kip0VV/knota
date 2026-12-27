@@ -15,77 +15,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  repository:
-    name: Repository conventions
+  quick:
+    name: Quick quality checks
     runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: Check release metadata
-        run: python3 scripts/check-release-metadata.py
-
-  portable:
-    name: Export and Markdown regression tests
-    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: '22'
-      - name: Test export, security boundaries, reproducibility and search
-        run: node --test Tests/export-notes.test.cjs
-      - name: Test application math rendering
-        run: node Tests/markdown-math.cjs
-      - name: Test application color formatting
-        run: node Tests/note-colors.cjs
-
-  macos:
-    name: Native application build and regression tests
-    runs-on: macos-26-intel
-    # Intel runner compiles the native test harnesses separately. The V3 run
-    # was cancelled during regressions after a successful host build.
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v7.0.1
-      - name: Build native macOS application
-        run: ./scripts/build.sh --native
-      - name: Test note history, metadata and PDF export
-        run: ./scripts/test-note-features.sh
-      - name: Test reading focus
-        run: ./scripts/test-reading-focus.sh
-      - name: Test portable note identities and backlinks
-        run: ./scripts/test-note-links.sh
-      - name: Test application regression suite
-        run: ./scripts/test.sh
-      - name: Test free canvas and lasso
-        run: bash scripts/test-free-canvas.sh
-      - name: Test editable canvas tables
-        run: bash scripts/test-canvas-table-revision.sh
-      - name: Test folder tree navigation
-        run: bash scripts/test-library-tree-revision.sh
-      - name: Test native layout and navigation grid
-        run: bash scripts/test-navigation-revision.sh
-      - name: Test editor library resize
-        run: bash scripts/test-library-editor-resize.sh
-      - name: Test Markdown reading library resize
-        run: bash scripts/test-reading-library-resize.sh
-      - name: Show native test diagnostics
-        if: always()
+      - name: Check release metadata, export and Markdown
         run: |
-          for file in build/test-stderr.txt build/test-result.txt build/highlight-paint-results.txt; do
-            if [ -f "$file" ]; then
-              echo "::group::$file"
-              cat "$file"
-              echo "::endgroup::"
-            fi
-          done
-      - name: Upload native diagnostics
-        if: always()
-        uses: actions/upload-artifact@v7.0.2
-        with:
-          name: native-test-diagnostics
-          path: |
-            build/test-stderr.txt
-            build/test-result.txt
-            build/highlight-paint-results.txt
-            build/highlight-*.png
-          if-no-files-found: warn
+          set -euo pipefail
+          python3 scripts/check-release-metadata.py
+          node --test Tests/export-notes.test.cjs Tests/local-profile-export.test.cjs
+          node Tests/markdown-math.cjs
+          node Tests/note-colors.cjs

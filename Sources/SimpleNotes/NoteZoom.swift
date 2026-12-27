@@ -26,7 +26,7 @@ extension NotesApp {
 
   func applyNoteZoom() {
     applyEditorStyle()
-    preview?.pageZoom = noteZoom
+    updateMarkdownViewport()
     zoomLabel.title = "\(Int((noteZoom * 100).rounded()))%"
   }
   func setNoteZoom(_ value: Double) {

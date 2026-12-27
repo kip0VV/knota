@@ -13,15 +13,21 @@ knota ведёт один сопровождающий. Отдельной ве�
 
 ## Как проверить изменения
 
-Команды выполняются из корня репозитория. Для нативной сборки и проверок нужен Mac с Xcode; для проверок JavaScript нужен Node.js. Выберите проверки по затронутой части:
+Из корня репозитория, на Mac с Xcode:
 
-| Изменение | Проверки |
-| --- | --- |
-| Приложение macOS | `./scripts/build.sh --native`, `./scripts/test.sh` |
-| Окна и вкладки панелей | `./scripts/test-workspace.sh --panel-tabs` |
-| Свободное полотно и выделение | `bash scripts/test-free-canvas.sh` |
-| План на день | `./scripts/test-day-plan.sh` |
-| Экспорт, формулы, цвета текста | `node --test Tests/export-notes.test.cjs`, `node Tests/markdown-math.cjs`, `node Tests/note-colors.cjs` |
-| Только документация | `git diff --check` и проверка ссылок |
+```bash
+./scripts/test-current-release.sh      # все локальные нативные проверки
+./scripts/test-current-release.sh core
+./scripts/test-current-release.sh navigation
+./scripts/test-current-release.sh profile
+./scripts/test-current-release.sh --only controls
+./scripts/test-current-release.sh --list
+```
+
+Один локальный запуск переиспользует одну компиляцию исходников приложения; каждое нативное приложение тестов по-прежнему запускается в своём процессе с синтетическими данными. CI запускает только короткую портативную проверку на Linux; нативные группы запускаются локально. Полный состав, различие обязательного CI, нативной приёмки и дополнительной диагностики см. в [карте тестов](docs/testing.md).
+
+Для точечной работы используйте `--only <имя>` из списка `--list` (например, `--only reading-library-resize`, `--only native-materials`, `--only settings-profile`, `--only profile-presentation`). Внутренние предметные сценарии перечислены в карте тестов; отдельный лёгкий модельный сценарий не собирает приложение. Дополнительную диагностику запускайте осознанно: `./scripts/test-diagnostics.sh --list`.
+
+Для экспорта, формул и цветов: `node --test Tests/export-notes.test.cjs Tests/local-profile-export.test.cjs`, `node Tests/markdown-math.cjs`, `node Tests/note-colors.cjs`. Для правок только документации: `git diff --check` и проверка ссылок.
 
 Изменения интерфейса проверяйте в приложении на тестовой библиотеке. Если затронут виджет, отдельно проверьте его на рабочем столе macOS: успешная сборка не подтверждает, что система показала и обновила виджет. Фактические команды CI перечислены в [Quality CI](.github/workflows/quality.yml).
