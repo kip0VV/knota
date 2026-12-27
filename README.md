@@ -1,100 +1,98 @@
-<p align="center"><img src="docs/images/icon.png" width="96" alt="Иконка knota"></p>
+<p align="center"><img src="docs/images/icon.png" width="104" alt="knota"></p>
 <h1 align="center">knota</h1>
-<p align="center"><strong>Место для твоих мыслей.</strong><br>Нативные Markdown-заметки, свободные доски и планирование для Mac. Всё хранится локально.</p>
-<p align="center"><a href="https://github.com/kip0VV/knota/releases/latest"><strong>↓ Скачать для macOS</strong></a> · <a href="docs/guide.md">Руководство</a> · <a href="CHANGELOG.md">Что нового</a></p>
+<p align="center"><strong>Место для твоих мыслей.</strong><br>Локальные заметки, связанные идеи и личное рабочее пространство для macOS.</p>
+<p align="center">
+  <a href="https://github.com/kip0VV/knota/releases/tag/v0.13.0"><img alt="Релиз 0.13.0" src="https://img.shields.io/badge/release-v0.13.0-9DA879"></a>
+  <img alt="macOS 14+" src="https://img.shields.io/badge/macOS-14%2B-353535">
+  <img alt="Apple Silicon и Intel" src="https://img.shields.io/badge/architecture-arm64%20%2F%20x86__64-353535">
+  <a href="https://github.com/kip0VV/knota/actions/workflows/quality.yml"><img alt="Quality CI" src="https://github.com/kip0VV/knota/actions/workflows/quality.yml/badge.svg?branch=main"></a>
+</p>
+<p align="center"><a href="https://github.com/kip0VV/knota/releases/latest"><strong>↓ Скачать для Mac</strong></a> · <a href="docs/guide.md">Руководство</a> · <a href="CHANGELOG.md">Что нового</a></p>
 
-<p align="center"><img src="docs/media/design-system/titlebar-labelled-controls-dark.png" width="900" alt="knota: библиотека заметок и Markdown-редактор в тёмной теме"></p>
+<p align="center"><img src="docs/qa/main-window-profiles/compact-settings/01-main-dark.png" width="900" alt="knota 0.13: компактная библиотека и открытая Markdown-заметка"></p>
 
-## От быстрой записи до готовой заметки
+## Одно пространство для работы с идеями
 
-Запиши мысль, найди нужное, возвращайся к работе без лишних действий. knota открывает обычные Markdown-файлы, помогает организовать их и оставляет текст главным.
+knota начинается с обычной заметки. Записывай мысли, собирай конспекты, связывай документы, планируй дела и возвращайся к работе с того же места. Приложение не привязывает данные к формату облачного сервиса: текст остаётся обычным файлом на твоём Mac.
 
-- **Быстрая запись.** Открой небольшую заметку горячей клавишей поверх любого приложения.
-- **Библиотека.** Ищи по названиям и содержимому, закрепляй важное, добавляй в избранное и организуй реальные папки перетаскиванием.
-- **Редактирование и чтение.** Формулы, таблицы, чек-листы, оглавление, история изменений и экспорт в PDF.
-- **Рабочее пространство.** Скрывай библиотеку, размещай панели как удобно и продолжай там, где остановился.
+| | Возможности |
+| :--- | :--- |
+| **Заметки** | Markdown, формулы LaTeX, таблицы, чек-листы, оглавление, история, полнотекстовый поиск, PDF. |
+| **Доски и связи** | Отдельное свободное полотно с фигурами, изображениями и таблицами; именованные карты и связи между записями. |
+| **Планирование** | План на день, полотно дат, напоминания, связанные материалы и виджеты macOS. |
+| **Личное пространство** | Локальный профиль, дневная активность за 365 дней, недавние записи, завершённые дела. |
+| **Персонализация** | Встроенные настройки, темы, акцент, шрифт, режим фокуса и сохранённые раскладки. |
 
-<img src="docs/media/design-system/home-five-dark-1200.png" width="900" alt="Главная knota: пять направлений и быстрая запись">
+## Рабочее пространство
 
-```mermaid
-flowchart LR
-    A["Быстрая запись"] --> B["Редактор Markdown"]
-    B --> C["Файл .md"]
-    C --> D["Поиск и библиотека"]
-    B --> E["Чтение и экспорт PDF"]
-```
+<p align="center"><img src="docs/qa/four-fixes-snapshots/after/02-open-bottom-map.png" width="900" alt="Нижняя карта связей в открытой заметке"></p>
 
-## Когда удобнее нарисовать
-
-Доска — свободное полотно для схем, набросков, лекций и идей. Рисуй, добавляй фигуры, стрелки, текст, изображения и таблицы. Перемещай, масштабируй и соединяй объекты, не ограничиваясь размером листа.
-
-<img src="docs/media/text-graph-revision/canvas-text-fit.png" width="900" alt="Свободная доска с текстом и фигурами">
+<table>
+  <tr><th>Полный граф</th><th>Свободная доска</th></tr>
+  <tr>
+    <td align="center"><img src="docs/qa/bottom-map-snapshots/07-full-map.png" width="448" alt="Именованная карта связей"></td>
+    <td align="center"><img src="docs/media/board-table-library-tree/table-clean-dark.png" width="448" alt="Редактируемая таблица на свободной доске"></td>
+  </tr>
+  <tr><th>Личный профиль</th><th>Настройки</th></tr>
+  <tr>
+    <td align="center"><img src="docs/qa/profile-approved-concept/final-picker/demo-profile-dark.png" width="448" alt="Личный профиль с дневной активностью и недавними записями"></td>
+    <td align="center"><img src="docs/qa/profile-approved-concept/final-picker/demo-appearance-dark.png" width="448" alt="Встроенные настройки с выбором темы и предпросмотром"></td>
+  </tr>
+</table>
 
 <details>
-<summary>Таблицы и светлое полотно</summary>
-
-<img src="docs/media/board-table-library-tree/table-clean-dark.png" width="900" alt="Редактируемая таблица на свободной доске">
-
-<img src="docs/media/board-table-library-tree/table-clean-light.png" width="900" alt="Таблица и светлое полотно">
-
-</details>
-
-[Инструменты доски и горячие клавиши](docs/free-canvas.md)
-
-## Где лежат данные
-
-Твои заметки — обычные файлы в выбранной папке. Открывай Markdown в любом редакторе. Для переноса всего рабочего пространства скопируй библиотеку целиком, включая скрытые файлы.
-
-```mermaid
-flowchart LR
-    A["Локальная библиотека"] --> B["Заметки .md"]
-    A --> C["Доски и изображения"]
-    A --> D["Карты, материалы и планирование"]
-```
-
-[Хранение и перенос библиотеки](docs/guide.md)
-
-## Материалы и карты заметок
-
-Связывай идеи без копирования файлов. Прикрепляй заметки и доски к делам, добавляй их на именованные карты, соединяй и свободно располагай карточки. Одна заметка может находиться на нескольких картах; удаление карточки с карты не удаляет саму заметку. Открой карту прямо под редактором и переходи между связанными заметками, не теряя место чтения.
-
-<img src="docs/media/text-graph-revision/graph-note-and-board.png" width="900" alt="Граф связей knota с соединёнными заметкой и доской">
-
-<img src="docs/qa/four-fixes-snapshots/after/02-open-bottom-map.png" width="900" alt="Карта связанных заметок открыта под Markdown-редактором, библиотека остаётся слева">
-
-[Как работать с материалами и связями](docs/guide.md#материалы-и-карты)
-
-## Даты и задачи
-
-Организуй важные даты на отдельном полотне, а текущие дела — в плане на день. Добавляй задачи, время и приоритеты, отмечай выполненное и прикрепляй нужные материалы. Планирование можно открыть в отдельном окне рядом с заметками.
-
-### Виджеты macOS
+<summary>Виджеты macOS</summary>
 
 <table>
   <tr><th>Полотно дат</th><th>План на день</th></tr>
   <tr>
-    <td align="center"><img src="docs/media/widget-date-canvas-v0102.png" width="364" alt="Карточки событий с датами и приоритетами"></td>
-    <td align="center"><img src="docs/media/widget-day-plan-v0102.png" width="364" alt="Задачи на день со временем и прогрессом"></td>
+    <td align="center"><img src="docs/media/widget-date-canvas-v0102.png" width="364" alt="Виджет событий и дат"></td>
+    <td align="center"><img src="docs/media/widget-day-plan-v0102.png" width="364" alt="Виджет задач на день"></td>
   </tr>
   <tr><th>Список по датам</th><th>Избранные заметки</th></tr>
   <tr>
     <td align="center"><img src="docs/media/widget-date-list-v0102.png" width="170" alt="Компактный список ближайших дел"></td>
-    <td align="center"><img src="docs/media/widget-favorites-v0102.png" width="170" alt="Избранные заметки на рабочем столе"></td>
+    <td align="center"><img src="docs/media/widget-favorites-v0102.png" width="170" alt="Избранные записи"></td>
   </tr>
 </table>
 
-[Как добавить виджеты](docs/guide.md#виджеты)
+</details>
+
+Снимки сделаны в нативном приложении на демонстрационных данных. Инструкции: [руководство](docs/guide.md) · [доски](docs/free-canvas.md) · [материалы и карты](docs/guide.md#материалы-и-карты).
+
+## Архитектура
+
+knota — нативное приложение на **Swift и AppKit**. Редактор, библиотека, доски и планирование работают с общим локальным хранилищем. Чтение отображается через WebKit с локальными markdown-it и KaTeX; виджеты реализованы через WidgetKit.
+
+```mermaid
+flowchart LR
+    A["Быстрая запись<br/>Редактор · Библиотека"] --> B["Локальная библиотека"]
+    A --> C["WebKit<br/>Markdown · KaTeX"]
+    D["Доски · Карты · Планирование"] <--> B
+    B --> E["Markdown / TXT"]
+    B --> F["Доски · изображения<br/>.simplenotes / метаданные"]
+    D <--> G["WidgetKit<br/>журнал планирования"]
+    H["Локальный профиль<br/>настройки macOS"] --> A
+```
+
+- **Твоя папка — источник данных.** Заметки можно открыть в другом Markdown-редакторе. Для полного переноса копируй библиотеку целиком, включая скрытую папку `.simplenotes` и вложенные ресурсы.
+- **Без серверного аккаунта.** Профиль, история и настройки локальные; облачная синхронизация пока не реализована.
+- **Приватность.** Опциональная системная блокировка скрывает содержимое интерфейса и ограничивает данные виджетов, но не шифрует файлы библиотеки.
+
+[Архитектура и реализации](docs/architecture.md) · [Хранение профиля](docs/local-profile.md) · [Приватность](docs/local-profile-privacy.md)
 
 ## Установка
 
-**macOS 14+ · Apple Silicon и Intel**
+1. Скачай универсальный [DMG или ZIP](https://github.com/kip0VV/knota/releases/latest) версии **0.13.0 (build 84)**.
+2. Перетащи knota в «Программы», открой приложение и выбери папку заметок.
+3. Создай первую запись и сохрани её с **⌘S**.
 
-1. Скачай универсальный DMG из [последнего релиза](https://github.com/kip0VV/knota/releases/latest).
-2. Перетащи knota в «Программы» и выбери свою папку заметок.
-3. Нажми **⌘N**, запиши мысль, сохрани с **⌘S**.
-
-knota — новое название SimpleNotes. При обновлении существующая библиотека и настройки сохраняются. Сборка подписана сертификатом разработки, но не нотариализована Apple. [Первый запуск и разрешения macOS](docs/guide.md#первый-запуск-и-macos).
+Требования: macOS 14+, Apple Silicon или Intel. Сборка подписана Apple Development, но не нотариализована. Нативная приёмка выполнена на macOS 26 / M1; совместимость интерфейса с macOS 15 Intel проверена не полностью, четыре ограничения описаны в [релизе](https://github.com/kip0VV/knota/releases/tag/v0.13.0). Поддержка существующих библиотек SimpleNotes сохранена. [Первый запуск и разрешения](docs/guide.md#первый-запуск-и-macos).
 
 ## Разработка
 
-[Руководство](docs/guide.md) · [Дизайн-система](docs/design-system.md) · [CONTRIBUTING](CONTRIBUTING.md) · [Сборка и релизы](docs/maintainers.md) · [Сообщить об ошибке](https://github.com/kip0VV/knota/issues)
+- [Сборка и релизы](docs/maintainers.md) · [Дизайн-система](docs/design-system.md) · [CONTRIBUTING](CONTRIBUTING.md)
+- [Архитектурная документация](docs/architecture.md) · [Карта тестов и ограничения](docs/testing.md)
+- [Сообщить об ошибке или предложить идею](https://github.com/kip0VV/knota/issues)
+
+GitHub CI проверяет метаданные, Markdown и экспорт; нативные регрессии запускаются локально на Mac командой `./scripts/test-current-release.sh`.
