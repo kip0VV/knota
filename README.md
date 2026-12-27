@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/images/icon.png" width="104" alt="knota"></p>
+<p align="center"><img src="docs/media/release-0.13.0/icon.png" width="104" alt="knota"></p>
 <h1 align="center">knota</h1>
 <p align="center"><strong>Место для твоих мыслей.</strong><br>Локальные заметки, связанные идеи и личное рабочее пространство для macOS.</p>
 <p align="center">
@@ -9,7 +9,7 @@
 </p>
 <p align="center"><a href="https://github.com/kip0VV/knota/releases/latest"><strong>↓ Скачать для Mac</strong></a> · <a href="docs/guide.md">Руководство</a> · <a href="CHANGELOG.md">Что нового</a></p>
 
-<p align="center"><img src="docs/qa/main-window-profiles/compact-settings/01-main-dark.png" width="900" alt="knota 0.13: компактная библиотека и открытая Markdown-заметка"></p>
+<p align="center"><img src="docs/media/release-0.13.0/notes-reading.png" width="900" alt="knota 0.13.0: библиотека и Markdown-заметка в режиме чтения"></p>
 
 ## Одно пространство для работы с идеями
 
@@ -25,40 +25,26 @@ knota начинается с обычной заметки. Записывай 
 
 ## Рабочее пространство
 
-<p align="center"><img src="docs/qa/four-fixes-snapshots/after/02-open-bottom-map.png" width="900" alt="Нижняя карта связей в открытой заметке"></p>
+<p align="center"><img src="docs/media/release-0.13.0/bottom-map.png" width="900" alt="Нижняя карта связей в открытой заметке"></p>
 
 <table>
   <tr><th>Полный граф</th><th>Свободная доска</th></tr>
   <tr>
-    <td align="center"><img src="docs/qa/bottom-map-snapshots/07-full-map.png" width="448" alt="Именованная карта связей"></td>
-    <td align="center"><img src="docs/media/board-table-library-tree/table-clean-dark.png" width="448" alt="Редактируемая таблица на свободной доске"></td>
+    <td align="center"><img src="docs/media/release-0.13.0/connections-map.png" width="448" alt="Именованная карта связей"></td>
+    <td align="center"><img src="docs/media/release-0.13.0/board.png" width="448" alt="Редактируемая таблица на свободной доске"></td>
   </tr>
   <tr><th>Личный профиль</th><th>Настройки</th></tr>
   <tr>
-    <td align="center"><img src="docs/qa/profile-approved-concept/final-picker/demo-profile-dark.png" width="448" alt="Личный профиль с дневной активностью и недавними записями"></td>
-    <td align="center"><img src="docs/qa/profile-approved-concept/final-picker/demo-appearance-dark.png" width="448" alt="Встроенные настройки с выбором темы и предпросмотром"></td>
+    <td align="center"><img src="docs/media/release-0.13.0/profile.png" width="448" alt="Личный профиль с дневной активностью и недавними записями"></td>
+    <td align="center"><img src="docs/media/release-0.13.0/settings.png" width="448" alt="Встроенные настройки с выбором темы и предпросмотром"></td>
   </tr>
 </table>
 
-<details>
-<summary>Виджеты macOS</summary>
+<p align="center"><img src="docs/media/release-0.13.0/day-plan.png" width="900" alt="План на день с задачами и прогрессом"></p>
 
-<table>
-  <tr><th>Полотно дат</th><th>План на день</th></tr>
-  <tr>
-    <td align="center"><img src="docs/media/widget-date-canvas-v0102.png" width="364" alt="Виджет событий и дат"></td>
-    <td align="center"><img src="docs/media/widget-day-plan-v0102.png" width="364" alt="Виджет задач на день"></td>
-  </tr>
-  <tr><th>Список по датам</th><th>Избранные заметки</th></tr>
-  <tr>
-    <td align="center"><img src="docs/media/widget-date-list-v0102.png" width="170" alt="Компактный список ближайших дел"></td>
-    <td align="center"><img src="docs/media/widget-favorites-v0102.png" width="170" alt="Избранные записи"></td>
-  </tr>
-</table>
+Виджеты macOS доступны для планирования и быстрого доступа к заметкам; подробности в [руководстве](docs/guide.md).
 
-</details>
-
-Снимки сделаны в нативном приложении на демонстрационных данных. Инструкции: [руководство](docs/guide.md) · [доски](docs/free-canvas.md) · [материалы и карты](docs/guide.md#материалы-и-карты).
+Все снимки интерфейса сделаны из нативных окон версии **0.13.0** на вымышленных данных, без личной библиотеки и дизайн-макетов. [Происхождение снимков](docs/media/release-0.13.0/README.md). Инструкции: [руководство](docs/guide.md) · [доски](docs/free-canvas.md) · [материалы и карты](docs/guide.md#материалы-и-карты).
 
 ## Архитектура
 
